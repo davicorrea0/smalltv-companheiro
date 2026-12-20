@@ -1,0 +1,723 @@
+"""Motor unificado do SmallTV Companheiro (Musica via GSMTC + IAs via tokensmall)."""
+import http.client
+import importlib.util
+import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+
+try:
+    from . import config_comp, credenciais
+except ImportError:
+    import config_comp
+    import credenciais
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+MINIAPPS_DIR = os.path.dirname(AQUI)
+
+
+def _pil_disponivel():
+    try:
+        from PIL import Image, ImageFilter, ImageOps  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+PIL_DISPONIVEL = _pil_disponivel()
+
+
+def _caminho_modulo(subpasta, nome_arq):
+    candidatos = [
+        os.path.join(MINIAPPS_DIR, subpasta, nome_arq),
+        os.path.join(AQUI, nome_arq),
+    ]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidatos.extend([
+            os.path.join(meipass, "miniapps", subpasta, nome_arq),
+            os.path.join(meipass, subpasta, nome_arq),
+            os.path.join(meipass, nome_arq),
+        ])
+    for cam in candidatos:
+        if os.path.isfile(cam):
+            return cam
+    raise FileNotFoundError(f"modulo {subpasta}/{nome_arq} nao encontrado")
+
+
+def carregar_modulos():
+    """Carrega musica.py e tokensmall.py sem duplicar modulos ja importados."""
+    carregados = {}
+    for mod_nome, subpasta, arq in (("musica", "musica", "musica.py"), ("tokensmall", "tokensmall", "tokensmall.py")):
+        if mod_nome in sys.modules:
+            carregados[mod_nome] = sys.modules[mod_nome]
+            continue
+        caminho = _caminho_modulo(subpasta, arq)
+        spec = importlib.util.spec_from_file_location(mod_nome, caminho)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"nao foi possivel carregar {caminho}")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[mod_nome] = mod
+        spec.loader.exec_module(mod)
+        carregados[mod_nome] = mod
+    return carregados["musica"], carregados["tokensmall"]
+
+
+def _partes_host(host):
+    h, sep, porta_txt = host.rpartition(":")
+    return (h, int(porta_txt)) if sep else (host, 80)
+
+
+def testar_conexao(host, chave=None, timeout=4):
+    """Testa conectividade local com /api/state e, se informada, valida a chave sem alterar dados."""
+    try:
+        alvo = config_comp.destino_seguro(host)
+    except ValueError as err:
+        return {"ok": False, "chave_ok": None, "versao": "", "mensagem": str(err)}
+
+    chave_limpa = None
+    if chave is not None and str(chave).strip():
+        try:
+            chave_limpa = credenciais.normalizar_chave(chave)
+        except ValueError as err:
+            return {"ok": False, "chave_ok": False, "versao": "", "mensagem": str(err)}
+
+    alvo_host, alvo_porta = _partes_host(alvo)
+    versao = ""
+    conn = http.client.HTTPConnection(alvo_host, alvo_porta, timeout=timeout)
+    try:
+        conn.connect()
+        if conn.sock is not None:
+            conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        conn.request("GET", "/api/state", headers={"Host": alvo, "Connection": "close"})
+        resp = conn.getresponse()
+        corpo = resp.read(2048)
+        status = resp.status
+    except (OSError, http.client.HTTPException) as err:
+        return {"ok": False, "chave_ok": None, "versao": "", "mensagem": f"sem resposta do relogio ({err})"}
+    finally:
+        conn.close()
+
+    if 300 <= status < 400:
+        return {"ok": False, "chave_ok": None, "versao": "", "mensagem": f"redirecionamento ({status}) recusado"}
+    if status == 200:
+        try:
+            dados = json.loads(corpo.decode("utf-8", "replace"))
+            if isinstance(dados, dict) and dados.get("ver"):
+                versao = str(dados["ver"])
+        except ValueError:
+            pass
+    elif status != 401:
+        return {"ok": False, "chave_ok": None, "versao": "", "mensagem": f"relogio respondeu HTTP {status}"}
+
+    if not chave_limpa:
+        ver_txt = f" (firmware {versao})" if versao else ""
+        return {"ok": True, "chave_ok": None, "versao": versao, "mensagem": f"Relogio acessivel{ver_txt}. Falta validar a chave."}
+
+    conn2 = http.client.HTTPConnection(alvo_host, alvo_porta, timeout=timeout)
+    try:
+        conn2.connect()
+        if conn2.sock is not None:
+            conn2.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        conn2.request(
+            "POST",
+            "/api/apps/data",
+            body=b"{}",
+            headers={
+                "Host": alvo,
+                "X-SmallTV": "1",
+                "Authorization": "Bearer " + chave_limpa,
+                "Content-Type": "application/json",
+                "Content-Length": "2",
+                "Connection": "close",
+            },
+        )
+        resp2 = conn2.getresponse()
+        _ = resp2.read(256)
+        st2 = resp2.status
+    except (OSError, http.client.HTTPException) as err:
+        return {"ok": False, "chave_ok": False, "versao": versao, "mensagem": f"erro ao conferir a chave ({err})"}
+    finally:
+        conn2.close()
+
+    if 300 <= st2 < 400:
+        return {"ok": False, "chave_ok": False, "versao": versao, "mensagem": f"redirecionamento ({st2}) recusado"}
+    if st2 in (200, 400):
+        ver_txt = f" · v{versao}" if versao else ""
+        return {"ok": True, "chave_ok": True, "versao": versao, "mensagem": f"Conectado e chave valida{ver_txt}."}
+    if st2 == 401:
+        return {"ok": True, "chave_ok": False, "versao": versao, "mensagem": "Relogio encontrado, mas chave recusada (401)."}
+    if st2 == 403:
+        return {"ok": True, "chave_ok": False, "versao": versao, "mensagem": "Recusado (403): crie a chave no painel e use o IP local."}
+    if st2 == 404:
+        return {"ok": True, "chave_ok": False, "versao": versao, "mensagem": "Rota /api/apps/data ausente (404): atualize o firmware."}
+    if st2 == 429:
+        return {"ok": True, "chave_ok": False, "versao": versao, "mensagem": "Muitas tentativas (429): aguarde alguns segundos."}
+    return {"ok": False, "chave_ok": False, "versao": versao, "mensagem": f"Resposta inesperada ({st2})."}
+
+
+def _caminho_cmd(caminho):
+    p = str(caminho).replace("\\", "/")
+    return f'"{p}"' if " " in p else p
+
+
+def _python_console_real():
+    exe = os.path.abspath(sys.executable)
+    if os.name == "nt":
+        pasta = os.path.dirname(exe)
+        base = os.path.basename(exe).lower()
+        if base.startswith("pythonw"):
+            irmao = os.path.join(pasta, "python.exe")
+            if os.path.isfile(irmao) and not credenciais._eh_atalho_store(irmao):
+                return irmao
+        if credenciais._eh_atalho_store(exe):
+            pyw = credenciais.resolver_pythonw()
+            if pyw:
+                cand = os.path.join(os.path.dirname(pyw), "python.exe")
+                if os.path.isfile(cand):
+                    return cand
+    return exe
+
+
+def comando_statusline_padrao():
+    """Monta comando de statusLine sem aspas extras quando nao ha espacos no caminho."""
+    if getattr(sys, "frozen", False):
+        return f"{_caminho_cmd(sys.executable)} statusline --silencioso"
+    py = _python_console_real()
+    ts_arq = _caminho_modulo("tokensmall", "tokensmall.py")
+    return f"{_caminho_cmd(py)} {_caminho_cmd(ts_arq)} statusline --silencioso"
+
+
+def _atualizar_json_com_backup(caminho, transformar):
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    dados = {}
+    existia = os.path.isfile(caminho)
+    if existia:
+        with open(caminho, "r", encoding="utf-8") as f:
+            bruto = f.read().strip()
+        if bruto:
+            parsed = json.loads(bruto)
+            if not isinstance(parsed, dict):
+                raise ValueError(f"conteudo invalido em {caminho}")
+            dados = parsed
+        backup = caminho + SUFIXO_BACKUP
+        sl = dados.get("statusLine")
+        ja_nosso = _eh_nosso(str((sl.get("command") if isinstance(sl, dict) else sl) or ""))
+        if not os.path.exists(backup) and not ja_nosso:
+            shutil.copy2(caminho, backup)
+    transformar(dados)
+    pasta = os.path.dirname(caminho)
+    fd, tmp = tempfile.mkstemp(dir=pasta, prefix=".settings-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(dados, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp, caminho)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return existia
+
+
+SUFIXO_BACKUP = ".bak-tokensmall"
+
+
+def _caminhos_settings(claude_settings=None, agy_settings=None):
+    home = os.path.expanduser("~")
+    c_path = claude_settings or os.path.join(home, ".claude", "settings.json")
+    a_path = agy_settings or os.path.join(home, ".gemini", "antigravity-cli", "settings.json")
+    return c_path, a_path
+
+
+def _statusline_atual(caminho):
+    """Comando de statusLine que ja esta no arquivo ('' se nao houver; None se o arquivo nao abre)."""
+    if not os.path.isfile(caminho):
+        return ""
+    try:
+        with open(caminho, "r", encoding="utf-8") as f:
+            bruto = f.read().strip()
+        dados = json.loads(bruto) if bruto else {}
+    except (OSError, ValueError):
+        return None
+    if not isinstance(dados, dict):
+        return None
+    sl = dados.get("statusLine")
+    if isinstance(sl, dict):
+        return str(sl.get("command") or "")
+    return str(sl or "")
+
+
+def _eh_nosso(comando):
+    return "tokensmall" in comando or "SmallTV-Companheiro" in comando or comando.endswith("statusline --silencioso")
+
+
+def estado_hooks_ia(claude_settings=None, agy_settings=None):
+    """Para a confirmacao: statusLine atual de cada arquivo, se e nosso e se existe backup para restaurar."""
+    saida = {}
+    for nome, cam in zip(("claude", "antigravity"), _caminhos_settings(claude_settings, agy_settings)):
+        atual = _statusline_atual(cam)
+        saida[nome] = {
+            "arquivo": cam,
+            "atual": atual,
+            "nosso": bool(atual) and _eh_nosso(atual),
+            "alheio": bool(atual) and not _eh_nosso(atual),
+            "ilegivel": atual is None,
+            "backup": os.path.isfile(cam + SUFIXO_BACKUP),
+        }
+    return saida
+
+
+def restaurar_hooks_ia(claude_settings=None, agy_settings=None):
+    """Volta cada settings.json ao backup .bak-tokensmall (feito antes da primeira configuracao)."""
+    restaurados = []
+    for cam in _caminhos_settings(claude_settings, agy_settings):
+        bak = cam + SUFIXO_BACKUP
+        if os.path.isfile(bak):
+            os.replace(bak, cam)
+            restaurados.append(cam)
+            continue
+        # Sem backup: o arquivo nao existia antes; tira so o statusLine que e nosso.
+        atual = _statusline_atual(cam)
+        if atual and _eh_nosso(atual):
+            with open(cam, "r", encoding="utf-8") as f:
+                dados = json.load(f)
+            dados.pop("statusLine", None)
+            with open(cam, "w", encoding="utf-8") as f:
+                json.dump(dados, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+            restaurados.append(cam)
+    return restaurados
+
+
+def configurar_hooks_ia(claude_settings=None, agy_settings=None, comando_statusline=None, substituir_alheio=False):
+    """Configura statusLine do Claude CLI e do Antigravity CLI preservando backups (.bak-tokensmall).
+
+    Recusa (ValueError) trocar um statusLine que nao e do tokensmall sem substituir_alheio=True,
+    que a janela so passa depois de mostrar o comando atual e a pessoa confirmar."""
+    c_path, a_path = _caminhos_settings(claude_settings, agy_settings)
+    if not substituir_alheio:
+        for cam in (c_path, a_path):
+            atual = _statusline_atual(cam)
+            if atual is None:
+                raise ValueError(f"nao consegui ler {cam}; nada foi alterado")
+            if atual and not _eh_nosso(atual):
+                raise ValueError(f"{cam} ja tem outro statusLine; nada foi alterado")
+    cmd = comando_statusline or comando_statusline_padrao()
+
+    def _set_claude(d):
+        d["statusLine"] = {"type": "command", "command": cmd}
+
+    def _set_agy(d):
+        d["statusLine"] = {"command": cmd, "stack_with_default": True}
+
+    _atualizar_json_com_backup(c_path, _set_claude)
+    _atualizar_json_com_backup(a_path, _set_agy)
+    return {"comando": cmd, "claude": c_path, "antigravity": a_path}
+
+
+def _resumo_ia(v, prefixo):
+    pct = v.get(f"tk_{prefixo}5", "")
+    rst = v.get(f"tk_{prefixo}5r", "")
+    d7 = v.get(f"tk_{prefixo}7", "")
+    if pct:
+        if rst and rst != "--":
+            return f"{pct}% ({rst})"
+        if d7 and d7 != "--":
+            return f"{pct}% · 7d {d7}"
+        return f"{pct}%"
+    if d7 and d7 != "--":
+        return f"7d {d7}"
+    return "--"
+
+
+class MotorCompanheiro:
+    """Coordena os loops independentes de Musica e Uso de IA em threads daemon."""
+
+    def __init__(self, cfg=None, ao_mudar=None, leitor_factory=None, chave_fn=None, agora=time.time, dormir=time.sleep):
+        self._musica_mod, self._tokensmall_mod = carregar_modulos()
+        self._cfg = dict(cfg) if cfg is not None else config_comp.carregar_config()
+        self._ao_mudar = ao_mudar
+        self._leitor_factory = leitor_factory or (
+            lambda app, ign: self._musica_mod.LeitorWindows(app, ign)
+        )
+        self._chave_fn = chave_fn or (lambda: credenciais.ler_chave())
+        self._agora = agora
+        self._dormir = dormir
+
+        self._lock = threading.Lock()
+        self._parar = threading.Event()
+        self._acordar_musica = threading.Event()
+        self._acordar_ia = threading.Event()
+        self._forcar_capa = False
+        self._forcar_ia = False
+        self._threads = []
+
+        self._pillow = PIL_DISPONIVEL
+        self._snap = {
+            "relogio": self._cfg.get("relogio", "smalltv.local"),
+            "chave_ok": False,
+            "chave_origem": "ausente",
+            "pillow": self._pillow,
+            "icone_estado": "CONFIG",
+            "resumo": "Configure a chave no painel",
+            "musica": {
+                "ativa": bool(self._cfg.get("musica_ativa", True)),
+                "estado": "",
+                "titulo": "",
+                "artista": "",
+                "app": "",
+                "pacote": self._cfg.get("musica_pacote", "musica-vidro"),
+                "estilo": self._cfg.get("musica_estilo", "vidro"),
+                "erro": "",
+                "ultimo_envio": 0.0,
+            },
+            "ia": {
+                "ativa": bool(self._cfg.get("ia_ativa", True)),
+                "claude": "--",
+                "codex": "--",
+                "antigravity": "--",
+                "erro": "",
+                "ultimo_envio": 0.0,
+            },
+        }
+        self._atualizar_chave_snapshot()
+
+    def definir_callback(self, fn):
+        with self._lock:
+            self._ao_mudar = fn
+
+    def _atualizar_chave_snapshot(self):
+        chave, origem = self._chave_fn()
+        with self._lock:
+            self._snap["chave_ok"] = bool(chave)
+            self._snap["chave_origem"] = origem
+            self._recalcular_resumo_locked()
+        return chave, origem
+
+    def _recalcular_resumo_locked(self):
+        cfg = self._cfg
+        m = self._snap["musica"]
+        ia = self._snap["ia"]
+        if not self._snap["chave_ok"]:
+            self._snap["icone_estado"] = "CONFIG"
+            self._snap["resumo"] = "Falta configurar a chave"
+            return
+        if not cfg.get("musica_ativa") and not cfg.get("ia_ativa"):
+            self._snap["icone_estado"] = "PAUSADO"
+            self._snap["resumo"] = "Sincronizacao pausada"
+            return
+        erros = [e for e in (m.get("erro"), ia.get("erro")) if e]
+        if erros and not m.get("ultimo_envio") and not ia.get("ultimo_envio"):
+            self._snap["icone_estado"] = "ERRO"
+            self._snap["resumo"] = erros[0][:56]
+            return
+        if cfg.get("musica_ativa") and m.get("estado") in ("PLAY", "PAUSE") and m.get("titulo"):
+            ic = ">" if m["estado"] == "PLAY" else "||"
+            self._snap["icone_estado"] = "OK_MUSICA"
+            txt = f"{ic} {m['titulo']}"
+            if m.get("artista"):
+                txt += f" - {m['artista']}"
+            self._snap["resumo"] = txt[:60]
+            return
+        if erros:
+            self._snap["icone_estado"] = "ERRO"
+            self._snap["resumo"] = erros[0][:56]
+            return
+        if cfg.get("ia_ativa"):
+            self._snap["icone_estado"] = "OK_IA"
+            self._snap["resumo"] = f"IA C:{ia['claude']} X:{ia['codex']} A:{ia['antigravity']}"[:60]
+            return
+        self._snap["icone_estado"] = "OK_MUSICA"
+        self._snap["resumo"] = "Aguardando musica no Windows"
+
+    def _notificar(self):
+        with self._lock:
+            cb = self._ao_mudar
+            self._recalcular_resumo_locked()
+        if cb:
+            try:
+                cb()
+            except Exception:
+                pass
+
+    def estado_snapshot(self):
+        with self._lock:
+            return {
+                "relogio": self._snap["relogio"],
+                "chave_ok": self._snap["chave_ok"],
+                "chave_origem": self._snap["chave_origem"],
+                "pillow": self._snap["pillow"],
+                "icone_estado": self._snap["icone_estado"],
+                "resumo": self._snap["resumo"],
+                "musica": dict(self._snap["musica"]),
+                "ia": dict(self._snap["ia"]),
+            }
+
+    def atualizar_config(self, nova_cfg, reiniciar_capa=False):
+        limpa = config_comp._normalizar_config(nova_cfg)
+        with self._lock:
+            ant = self._cfg
+            mudou_estilo = (
+                ant.get("musica_pacote") != limpa.get("musica_pacote")
+                or ant.get("musica_estilo") != limpa.get("musica_estilo")
+            )
+            mudou_alvo = ant.get("relogio") != limpa.get("relogio")
+            self._cfg = limpa
+            self._snap["relogio"] = limpa["relogio"]
+            self._snap["musica"]["ativa"] = limpa["musica_ativa"]
+            self._snap["musica"]["pacote"] = limpa["musica_pacote"]
+            self._snap["musica"]["estilo"] = limpa["musica_estilo"]
+            self._snap["ia"]["ativa"] = limpa["ia_ativa"]
+            if reiniciar_capa or mudou_estilo or mudou_alvo:
+                self._forcar_capa = True
+            if mudou_alvo:
+                self._forcar_ia = True
+                self._snap["musica"]["erro"] = ""
+                self._snap["ia"]["erro"] = ""
+        self._atualizar_chave_snapshot()
+        self._notificar()
+        self._acordar_musica.set()
+        self._acordar_ia.set()
+        return limpa
+
+    def forcar_atualizacao(self):
+        with self._lock:
+            self._forcar_capa = True
+            self._forcar_ia = True
+            self._snap["musica"]["erro"] = ""
+            self._snap["ia"]["erro"] = ""
+        self._atualizar_chave_snapshot()
+        self._notificar()
+        self._acordar_musica.set()
+        self._acordar_ia.set()
+
+    def iniciar(self):
+        if self._threads:
+            return
+        self._parar.clear()
+        t_m = threading.Thread(target=self._loop_musica, name="smalltv-musica", daemon=True)
+        t_i = threading.Thread(target=self._loop_ia, name="smalltv-ia", daemon=True)
+        self._threads = [t_m, t_i]
+        t_m.start()
+        t_i.start()
+
+    def parar(self, timeout=3):
+        self._parar.set()
+        self._acordar_musica.set()
+        self._acordar_ia.set()
+        for t in list(self._threads):
+            t.join(timeout=timeout)
+        self._threads = []
+
+    def executar_passo_musica(self, leitor_ref, estado_sync):
+        with self._lock:
+            cfg = dict(self._cfg)
+            reset_capa = self._forcar_capa
+            self._forcar_capa = False
+        chave, origem = self._chave_fn()
+        with self._lock:
+            self._snap["chave_ok"] = bool(chave)
+            self._snap["chave_origem"] = origem
+
+        if not cfg["musica_ativa"]:
+            if leitor_ref[0] is not None:
+                try:
+                    leitor_ref[0].close()
+                except Exception:
+                    pass
+                leitor_ref[0] = None
+            with self._lock:
+                self._snap["musica"]["estado"] = "PAUSADO"
+                self._snap["musica"]["erro"] = ""
+            self._notificar()
+            return
+
+        if not chave:
+            with self._lock:
+                self._snap["musica"]["erro"] = "Configure a chave de escrita"
+            self._notificar()
+            return
+
+        try:
+            host = config_comp.destino_seguro(cfg["relogio"])
+        except ValueError as err:
+            with self._lock:
+                self._snap["musica"]["erro"] = str(err)
+            self._notificar()
+            return
+
+        if reset_capa:
+            estado_sync["faixa"] = None
+            estado_sync["capa_hash"] = None
+            estado_sync["ultimo"] = None
+            estado_sync["mostrou"] = False
+            estado_sync["proxima_tentativa"] = 0
+
+        if leitor_ref[0] is None:
+            leitor_ref[0] = self._leitor_factory(cfg["musica_app"], cfg["musica_ignorar"])
+        else:
+            leitor = leitor_ref[0]
+            if hasattr(self._musica_mod, "_tokens_app"):
+                inc_norm = ",".join(self._musica_mod._tokens_app(cfg["musica_app"]))
+                ign_norm = ",".join(self._musica_mod._tokens_app(cfg["musica_ignorar"]))
+            else:
+                inc_norm = cfg["musica_app"]
+                ign_norm = cfg["musica_ignorar"]
+            if getattr(leitor, "filtro_app", "") != inc_norm or getattr(leitor, "ignorar_app", "") != ign_norm:
+                leitor.filtro_app = inc_norm
+                leitor.ignorar_app = ign_norm
+                estado_sync["faixa"] = None
+                estado_sync["capa_hash"] = None
+                estado_sync["ultimo"] = None
+
+        agora = self._agora()
+        erro, enviou = self._musica_mod.sincronizar_passo(
+            leitor_ref[0],
+            host,
+            chave,
+            estado_sync,
+            agora,
+            ttl=self._musica_mod.TTL_PADRAO,
+            sem_capa=not self._pillow,
+            mostrar=cfg["musica_mostrar_agora"],
+            estilo=cfg["musica_estilo"],
+            pacote=cfg["musica_pacote"],
+        )
+        ult = estado_sync.get("ultimo") or {}
+        with self._lock:
+            self._snap["musica"]["estado"] = str(ult.get("mu_st") or ("ERRO" if erro else ""))
+            self._snap["musica"]["titulo"] = str(ult.get("mu_tit") or "")
+            self._snap["musica"]["artista"] = str(ult.get("mu_art") or "")
+            self._snap["musica"]["erro"] = str(erro) if erro else ""
+            if enviou and not erro:
+                self._snap["musica"]["ultimo_envio"] = agora
+        if enviou and not erro:
+            config_comp.gravar_ultimo("musica ok", quando=agora)
+        elif erro:
+            config_comp.gravar_ultimo(f"musica erro: {erro}", quando=agora)
+        self._notificar()
+
+    def _loop_musica(self):
+        leitor_ref = [None]
+        estado_sync = {
+            "faixa": None,
+            "tem_capa": False,
+            "capa_hash": None,
+            "ultimo": None,
+            "mostrou": False,
+            "proxima_tentativa": 0,
+        }
+        try:
+            while not self._parar.is_set():
+                try:
+                    self.executar_passo_musica(leitor_ref, estado_sync)
+                except Exception as err:
+                    with self._lock:
+                        self._snap["musica"]["erro"] = f"leitura Windows: {type(err).__name__}"
+                    self._notificar()
+                with self._lock:
+                    intervalo = float(self._cfg.get("musica_intervalo", 1.0))
+                    ativo = bool(self._cfg.get("musica_ativa", True))
+                espera = intervalo if ativo else 5.0
+                self._acordar_musica.wait(timeout=espera)
+                self._acordar_musica.clear()
+        finally:
+            if leitor_ref[0] is not None:
+                try:
+                    leitor_ref[0].close()
+                except Exception:
+                    pass
+
+    def executar_passo_ia(self, estado_ia):
+        with self._lock:
+            cfg = dict(self._cfg)
+            forcar = self._forcar_ia
+            self._forcar_ia = False
+        chave, origem = self._chave_fn()
+        with self._lock:
+            self._snap["chave_ok"] = bool(chave)
+            self._snap["chave_origem"] = origem
+
+        if not cfg["ia_ativa"]:
+            with self._lock:
+                self._snap["ia"]["erro"] = ""
+            self._notificar()
+            return
+
+        if forcar:
+            estado_ia["proxima_tentativa"] = 0
+            estado_ia["ultimo"] = None
+
+        instante_atual = int(self._agora())
+        bruto = self._tokensmall_mod.valores(self._tokensmall_mod.coletar(instante_atual), instante_atual)
+        if "tk_a5" in bruto or "tk_a5r" in bruto:
+            estado_ia["enviou_antigravity"] = True
+        v = self._tokensmall_mod.completar(bruto, incluir_antigravity=estado_ia.get("enviou_antigravity", False))
+
+        with self._lock:
+            self._snap["ia"]["claude"] = _resumo_ia(v, "c") if v else "--"
+            self._snap["ia"]["codex"] = _resumo_ia(v, "x") if v else "--"
+            self._snap["ia"]["antigravity"] = _resumo_ia(v, "a") if (v and "tk_a5" in v) else "--"
+
+        if not chave:
+            with self._lock:
+                self._snap["ia"]["erro"] = "Configure a chave de escrita"
+            self._notificar()
+            return
+
+        try:
+            host = config_comp.destino_seguro(cfg["relogio"])
+        except ValueError as err:
+            with self._lock:
+                self._snap["ia"]["erro"] = str(err)
+            self._notificar()
+            return
+
+        ttl = self._tokensmall_mod.TTL_PADRAO
+        if v and instante_atual >= estado_ia["proxima_tentativa"] and (
+            v != estado_ia["ultimo"] or instante_atual - estado_ia["ultimo_envio"] >= ttl // 3
+        ):
+            corpo = self._tokensmall_mod.montar(v, ttl)
+            erro = self._tokensmall_mod.enviar(host, corpo, chave)
+            if erro:
+                if getattr(erro, "definitiva", False):
+                    estado_ia["proxima_tentativa"] = instante_atual + self._tokensmall_mod.ESPERA_RECUSA
+                with self._lock:
+                    self._snap["ia"]["erro"] = str(erro)
+                config_comp.gravar_ultimo(f"ia erro: {erro}", quando=instante_atual)
+            else:
+                estado_ia["ultimo"] = dict(v)
+                estado_ia["ultimo_envio"] = instante_atual
+                with self._lock:
+                    self._snap["ia"]["erro"] = ""
+                    self._snap["ia"]["ultimo_envio"] = float(instante_atual)
+                config_comp.gravar_ultimo("ia ok", quando=instante_atual)
+        self._notificar()
+
+    def _loop_ia(self):
+        estado_ia = {
+            "ultimo": None,
+            "ultimo_envio": 0,
+            "proxima_tentativa": 0,
+            "enviou_antigravity": False,
+        }
+        while not self._parar.is_set():
+            try:
+                self.executar_passo_ia(estado_ia)
+            except Exception as err:
+                with self._lock:
+                    self._snap["ia"]["erro"] = f"erro leitura IA: {type(err).__name__}"
+                self._notificar()
+            with self._lock:
+                intervalo = int(self._cfg.get("ia_intervalo", 60))
+                ativo = bool(self._cfg.get("ia_ativa", True))
+            espera = float(intervalo) if ativo else 10.0
+            self._acordar_ia.wait(timeout=espera)
+            self._acordar_ia.clear()

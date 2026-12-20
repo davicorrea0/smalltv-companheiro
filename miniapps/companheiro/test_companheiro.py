@@ -1,0 +1,373 @@
+"""Testes unitarios e de integracao local para o SmallTV Companheiro."""
+import http.server
+import io
+import json
+import os
+import re
+import socketserver
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+if AQUI not in sys.path:
+    sys.path.insert(0, AQUI)
+
+import bandeja
+import config_comp
+import credenciais
+import motor
+
+CHAVE_FALSA = "0123456789abcdef0123456789ABCDEF"
+CHAVE_FALSA_LOWER = CHAVE_FALSA.lower()
+SEGREDO_RUIDO = "segredo-nunca-pode-vazar-12345678"
+
+
+def _png_minimo():
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (30, 180, 90)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class _LeitorFalso:
+    def __init__(self, app="", ign="", thumb=b""):
+        self.filtro_app = app
+        self.ignorar_app = ign
+        self.thumb = thumb
+        self.fechado = False
+        self.chamadas_capa = 0
+
+    def ler(self, com_capa=False):
+        if com_capa:
+            self.chamadas_capa += 1
+        return {
+            "app": "Spotify.exe",
+            "estado": "PLAY",
+            "titulo": "Tempo Perdido",
+            "artista": "Legiao Urbana",
+            "pos": 42,
+            "dur": 210,
+            "thumb_bytes": self.thumb if com_capa else None,
+        }
+
+    def ler_rapido(self, faixa_sincronizada=""):
+        chave_atual = "spotify.exe|Tempo Perdido|Legiao Urbana"
+        veio_capa = (faixa_sincronizada != chave_atual) and bool(self.thumb)
+        if veio_capa:
+            self.chamadas_capa += 1
+        d = self.ler(com_capa=False)
+        d["thumb_bytes"] = self.thumb if veio_capa else None
+        return d
+
+    def close(self):
+        self.fechado = True
+
+
+class _ServidorWatchMock:
+    def __init__(self, chave_esperada=CHAVE_FALSA_LOWER, status_state=200):
+        self.chave_esperada = chave_esperada
+        self.status_state = status_state
+        self.requisicoes = []
+        outer = self
+
+        class _TCP(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+
+        class _H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                return
+
+            def do_GET(self):
+                outer.requisicoes.append(("GET", self.path, dict(self.headers), b""))
+                if outer.status_state == 302:
+                    self.send_response(302)
+                    self.send_header("Location", "http://evil.invalid/")
+                    self.end_headers()
+                    return
+                self.send_response(outer.status_state)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                if outer.status_state == 200:
+                    self.wfile.write(b'{"ver":"1.26.5","on":1}')
+
+            def do_POST(self):
+                tam = int(self.headers.get("Content-Length") or "0")
+                corpo = self.rfile.read(tam) if tam > 0 else b""
+                outer.requisicoes.append(("POST", self.path, dict(self.headers), corpo))
+                auth = self.headers.get("Authorization", "")
+                if auth != "Bearer " + outer.chave_esperada:
+                    self.send_response(401)
+                    self.end_headers()
+                    self.wfile.write(b"chave invalida")
+                    return
+                if self.path == "/api/apps/data":
+                    try:
+                        j = json.loads(corpo.decode("utf-8"))
+                    except Exception:
+                        j = {}
+                    if not isinstance(j, dict) or "values" not in j:
+                        self.send_response(400)
+                        self.end_headers()
+                        self.wfile.write(b"sem values")
+                        return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"ok":true}')
+
+        self._srv = _TCP(("127.0.0.1", 0), _H)
+        self.host = f"127.0.0.1:{self._srv.server_address[1]}"
+        self._th = threading.Thread(target=self._srv.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self._th.start()
+        return self
+
+    def __exit__(self, *args):
+        self._srv.shutdown()
+        self._srv.server_close()
+
+
+class TestConfigECredenciais(unittest.TestCase):
+    def test_destino_seguro(self):
+        for valido in ("192.168.1.50", "127.0.0.1:8080", "smalltv.local", "smalltv-desk.local:80"):
+            self.assertEqual(config_comp.destino_seguro(valido), valido)
+        for invalido in ("", "8.8.8.8", "example.com", "http://192.168.1.1", "192.168.1.1/api", "smalltv.local:99999"):
+            with self.assertRaises(ValueError):
+                config_comp.destino_seguro(invalido)
+
+    def test_config_roundtrip_e_whitelist_sem_segredo(self):
+        with tempfile.TemporaryDirectory() as td:
+            salvo = config_comp.salvar_config({
+                "relogio": "192.168.1.99",
+                "musica_pacote": "musica-mini",
+                "musica_estilo": "limpo",
+                "musica_app": "spotify",
+                "SMALLTV_CHAVE": CHAVE_FALSA_LOWER,
+                "chave": CHAVE_FALSA_LOWER,
+                "senha": SEGREDO_RUIDO,
+            }, pasta=td)
+            self.assertEqual(salvo["relogio"], "192.168.1.99")
+            self.assertEqual(salvo["musica_pacote"], "musica-mini")
+            with open(os.path.join(td, "config.json"), encoding="utf-8") as f:
+                bruto = f.read()
+            self.assertNotIn(CHAVE_FALSA_LOWER, bruto)
+            self.assertNotIn(SEGREDO_RUIDO, bruto)
+            lido = config_comp.carregar_config(pasta=td)
+            self.assertEqual(lido["musica_app"], "spotify")
+
+    def test_normalizar_chave_nao_repete_segredo_no_erro(self):
+        self.assertEqual(credenciais.normalizar_chave("  " + CHAVE_FALSA + " "), CHAVE_FALSA_LOWER)
+        invalido = "segredo-errado-12345"
+        with self.assertRaises(ValueError) as ctx:
+            credenciais.normalizar_chave(invalido)
+        self.assertNotIn(invalido, str(ctx.exception))
+
+    def test_resolver_pythonw_rejeita_windowsapps(self):
+        escolhido = credenciais.resolver_pythonw([
+            r"C:\Users\alguem\AppData\Local\Microsoft\WindowsApps\pythonw.exe",
+            r"C:\Python312\pythonw.exe",
+        ])
+        self.assertEqual(escolhido, r"C:\Python312\pythonw.exe")
+
+    @unittest.skipUnless(os.name == "nt", "Windows Credential Manager disponivel apenas no Windows")
+    def test_credencial_windows_ida_e_volta_em_alvo_temporario(self):
+        alvo_tmp = f"SmallTV-Pomodoro/teste-{os.getpid()}"
+        try:
+            credenciais.guardar_chave(CHAVE_FALSA, alvo=alvo_tmp)
+            val, origem = credenciais.ler_chave(alvo=alvo_tmp, aceitar_env=False, incluir_legado=False)
+            self.assertEqual(val, CHAVE_FALSA_LOWER)
+            self.assertEqual(origem, "windows")
+            self.assertTrue(credenciais.apagar_chave(alvo=alvo_tmp))
+            self.assertFalse(credenciais.apagar_chave(alvo=alvo_tmp))
+            val2, origem2 = credenciais.ler_chave(alvo=alvo_tmp, aceitar_env=False, incluir_legado=False)
+            self.assertIsNone(val2)
+            self.assertEqual(origem2, "ausente")
+        finally:
+            try:
+                credenciais.apagar_chave(alvo=alvo_tmp)
+            except Exception:
+                pass
+
+
+class TestMotorEIntegracao(unittest.TestCase):
+    def test_configurar_hooks_ia_preserva_json_e_cria_backup(self):
+        with tempfile.TemporaryDirectory() as td:
+            claude_p = os.path.join(td, ".claude", "settings.json")
+            agy_p = os.path.join(td, ".gemini", "antigravity-cli", "settings.json")
+            os.makedirs(os.path.dirname(claude_p), exist_ok=True)
+            os.makedirs(os.path.dirname(agy_p), exist_ok=True)
+            with open(claude_p, "w", encoding="utf-8") as f:
+                json.dump({"hooks": {"Stop": [{"hooks": []}]}, "outro": 1}, f)
+            with open(agy_p, "w", encoding="utf-8") as f:
+                json.dump({"theme": "dark"}, f)
+
+            res = motor.configurar_hooks_ia(
+                claude_settings=claude_p,
+                agy_settings=agy_p,
+                comando_statusline="C:/Python312/python.exe C:/app/tokensmall.py statusline --silencioso",
+            )
+            self.assertIn("statusline --silencioso", res["comando"])
+            self.assertTrue(os.path.isfile(claude_p + ".bak-tokensmall"))
+            self.assertTrue(os.path.isfile(agy_p + ".bak-tokensmall"))
+
+            with open(claude_p, encoding="utf-8") as f:
+                c_dados = json.load(f)
+            with open(agy_p, encoding="utf-8") as f:
+                a_dados = json.load(f)
+            self.assertEqual(c_dados["outro"], 1)
+            self.assertEqual(c_dados["statusLine"]["command"], res["comando"])
+            self.assertEqual(a_dados["theme"], "dark")
+            self.assertTrue(a_dados["statusLine"]["stack_with_default"])
+
+    def test_hooks_recusa_statusline_alheio_e_restaura(self):
+        with tempfile.TemporaryDirectory() as td:
+            claude_p = os.path.join(td, ".claude", "settings.json")
+            agy_p = os.path.join(td, ".gemini", "antigravity-cli", "settings.json")
+            os.makedirs(os.path.dirname(claude_p), exist_ok=True)
+            original = {"statusLine": {"type": "command", "command": "meu-script.sh"}, "outro": 2}
+            with open(claude_p, "w", encoding="utf-8") as f:
+                json.dump(original, f)
+            cmd = "C:/Python312/python.exe C:/app/tokensmall.py statusline --silencioso"
+
+            est = motor.estado_hooks_ia(claude_settings=claude_p, agy_settings=agy_p)
+            self.assertTrue(est["claude"]["alheio"])
+            self.assertEqual(est["antigravity"]["atual"], "")
+            # sem confirmacao, o statusLine de outra pessoa nao e trocado
+            with self.assertRaises(ValueError):
+                motor.configurar_hooks_ia(claude_settings=claude_p, agy_settings=agy_p, comando_statusline=cmd)
+            with open(claude_p, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), original)
+            # com confirmacao troca, guarda o original e o Restaurar volta
+            motor.configurar_hooks_ia(claude_settings=claude_p, agy_settings=agy_p, comando_statusline=cmd, substituir_alheio=True)
+            motor.configurar_hooks_ia(claude_settings=claude_p, agy_settings=agy_p, comando_statusline=cmd)  # de novo: o backup continua o original
+            self.assertTrue(motor.estado_hooks_ia(claude_settings=claude_p, agy_settings=agy_p)["claude"]["nosso"])
+            feitos = motor.restaurar_hooks_ia(claude_settings=claude_p, agy_settings=agy_p)
+            self.assertEqual(len(feitos), 2)
+            with open(claude_p, encoding="utf-8") as f:
+                self.assertEqual(json.load(f), original)
+            with open(agy_p, encoding="utf-8") as f:
+                self.assertNotIn("statusLine", json.load(f))
+            self.assertFalse(os.path.exists(claude_p + motor.SUFIXO_BACKUP))
+
+    def test_testar_conexao_valida_e_rejeita_401_e_302(self):
+        with _ServidorWatchMock(CHAVE_FALSA_LOWER, status_state=200) as srv:
+            ok = motor.testar_conexao(srv.host, CHAVE_FALSA)
+            self.assertTrue(ok["ok"])
+            self.assertTrue(ok["chave_ok"])
+            self.assertEqual(ok["versao"], "1.26.5")
+
+            ruim = motor.testar_conexao(srv.host, "f" * 32)
+            self.assertTrue(ruim["ok"])
+            self.assertFalse(ruim["chave_ok"])
+            self.assertNotIn("f" * 32, ruim["mensagem"])
+
+        with _ServidorWatchMock(CHAVE_FALSA_LOWER, status_state=302) as srv302:
+            redir = motor.testar_conexao(srv302.host, CHAVE_FALSA)
+            self.assertFalse(redir["ok"])
+            self.assertIsNone(redir["chave_ok"])
+
+    def test_motor_sincroniza_musica_troca_estilo_e_ia(self):
+        thumb = _png_minimo()
+        leitor = _LeitorFalso(thumb=thumb)
+        agora = [1_796_000_000]
+        with tempfile.TemporaryDirectory() as td, _ServidorWatchMock(CHAVE_FALSA_LOWER) as srv:
+            cfg = dict(config_comp.CONFIG_PADRAO, relogio=srv.host, musica_pacote="musica-vidro", musica_estilo="vidro")
+            eng = motor.MotorCompanheiro(
+                cfg=cfg,
+                leitor_factory=lambda app, ign: leitor,
+                chave_fn=lambda: (CHAVE_FALSA_LOWER, "windows"),
+                agora=lambda: agora[0],
+            )
+            with mock.patch.dict(os.environ, {"SMALLTV_COMPANHEIRO_DIR": td}), \
+                 mock.patch.object(eng._tokensmall_mod, "coletar", return_value={
+                     "claude": {"5": (25.0, agora[0] + 3600), "7": (50.0, agora[0] + 86400)},
+                     "codex": {"5": (10.0, agora[0] + 7200), "7": (30.0, agora[0] + 172800)},
+                     "antigravity": {"5": (40.0, agora[0] + 5400)},
+                 }):
+                lref = [None]
+                est_m = {"faixa": None, "tem_capa": False, "capa_hash": None, "ultimo": None, "mostrou": False, "proxima_tentativa": 0}
+                est_i = {"ultimo": None, "ultimo_envio": 0, "proxima_tentativa": 0, "enviou_antigravity": False}
+
+                eng.executar_passo_musica(lref, est_m)
+                eng.executar_passo_ia(est_i)
+
+                snap = eng.estado_snapshot()
+                self.assertEqual(snap["musica"]["estado"], "PLAY")
+                self.assertEqual(snap["musica"]["titulo"], "Tempo Perdido")
+                self.assertIn("25%", snap["ia"]["claude"])
+                self.assertIn("10%", snap["ia"]["codex"])
+                self.assertIn("40%", snap["ia"]["antigravity"])
+                self.assertEqual(snap["icone_estado"], "OK_MUSICA")
+
+                # Trocar para musica-mini deve limpar hash e reenviar capa limpa
+                capa_antes = leitor.chamadas_capa
+                nova = dict(cfg, musica_pacote="musica-mini", musica_estilo="limpo")
+                eng.atualizar_config(nova)
+                agora[0] += 2
+                eng.executar_passo_musica(lref, est_m)
+                self.assertGreater(leitor.chamadas_capa, capa_antes)
+
+                # Pausar musica fecha o leitor e muda icone para OK_IA
+                eng.atualizar_config(dict(nova, musica_ativa=False))
+                eng.executar_passo_musica(lref, est_m)
+                self.assertTrue(leitor.fechado)
+                self.assertIsNone(lref[0])
+                self.assertEqual(eng.estado_snapshot()["icone_estado"], "OK_IA")
+
+            caminhos = [r[1] for r in srv.requisicoes]
+            self.assertIn("/api/apps/image", caminhos)
+            self.assertIn("/api/apps/data", caminhos)
+            self.assertIn("/api/apps/show", caminhos)
+
+
+class TestBandejaUIEPrivacidade(unittest.TestCase):
+    def test_icone_dib_ico_e_hicon(self):
+        dib = bandeja.montar_dib_icone("OK_MUSICA")
+        self.assertEqual(len(dib), 40 + 16 * 16 * 4 + 16 * 4)
+        with tempfile.TemporaryDirectory() as td:
+            ico = bandeja.salvar_ico(os.path.join(td, "app.ico"), "OK_IA")
+            with open(ico, "rb") as f:
+                raw = f.read()
+            self.assertEqual(raw[:6], struct.pack("<HHH", 0, 1, 1))
+        if os.name == "nt":
+            h = bandeja.criar_hicon("ERRO")
+            self.assertTrue(h)
+            bandeja.destruir_hicon(h)
+
+    def test_janela_tk_smoke(self):
+        import tkinter as tk
+        import janela
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"SMALLTV_COMPANHEIRO_DIR": td}):
+            eng = motor.MotorCompanheiro(
+                cfg=dict(config_comp.CONFIG_PADRAO),
+                chave_fn=lambda: (None, "ausente"),
+            )
+            try:
+                app = janela.JanelaCompanheiro(eng, pasta=td, minimizado=True)
+            except tk.TclError as err:
+                self.skipTest(f"Tk indisponivel sem display: {err}")
+            app.atualizar_status()
+            app.sincronizar_da_config(dict(config_comp.CONFIG_PADRAO, musica_ativa=False))
+            app.root.update()
+            self.assertFalse(app.var_musica_ativa.get())
+            app.sair()
+
+    def test_regra1_sem_credenciais_ia_ou_chaves_em_disco(self):
+        proibidos = (".credentials.json", "auth.json", "api.anthropic.com", "chatgpt.com", "Cookies", CHAVE_FALSA_LOWER)
+        for nome in sorted(os.listdir(AQUI)):
+            if nome == "test_companheiro.py" or not nome.endswith((".py", ".ps1", ".vbs", ".bat")):
+                continue
+            with open(os.path.join(AQUI, nome), encoding="utf-8") as f:
+                txt = f.read()
+            for termo in proibidos:
+                self.assertNotIn(termo, txt, f"{nome} contem termo proibido: {termo}")
+            self.assertFalse(re.search(r"[0-9a-fA-F]{32}", txt), f"{nome} contem 32-hex embutido")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

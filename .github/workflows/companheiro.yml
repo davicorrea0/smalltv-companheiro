@@ -1,0 +1,43 @@
+# Testes (cópia do oficial sem edição, musica, tokensmall e o painel) e empacotamento do SmallTV-Companheiro.exe.
+name: companheiro
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias (Pillow e PyInstaller)
+        run: python -m pip install pillow==12.3.0 pyinstaller==6.22.3
+
+      - name: Testes dos companheiros Python
+        run: |
+          python -I miniapps/test_origem.py
+          python -I miniapps/musica/test_musica.py
+          python -I miniapps/tokensmall/test_tokensmall.py
+          python -I miniapps/companheiro/test_companheiro.py
+
+      - name: Gerar SmallTV-Companheiro.exe
+        shell: pwsh
+        run: |
+          & miniapps/companheiro/empacotar.ps1
+          if (-not (Test-Path build/SmallTV-Companheiro.exe)) { throw "SmallTV-Companheiro.exe nao gerado" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: SmallTV-Companheiro-windows
+          path: build/SmallTV-Companheiro.exe
+          retention-days: 30

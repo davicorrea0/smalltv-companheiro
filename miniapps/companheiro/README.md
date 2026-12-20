@@ -1,0 +1,45 @@
+# SmallTV Companheiro (Spotify/Música + IAs num só lugar)
+
+Aplicativo leve para Windows que junta o player de **Música (`musica`)** e o uso de **IAs (`tokensmall`)** numa janelinha simples com ícone na bandeja do Windows, **sem precisar abrir terminal** nem configurar variáveis de ambiente na mão.
+
+## Como usar (2 cliques)
+
+### Opção A: usando o repositório direto (com Python 3)
+1. Se ainda não instalou o Pillow (para enviar capas do Spotify), rode uma vez só:
+   ```powershell
+   pip install pillow
+   ```
+2. Dê **duplo clique** em [`Abrir SmallTV.vbs`](Abrir%20SmallTV.vbs) (ou [`Abrir SmallTV.bat`](Abrir%20SmallTV.bat)).
+3. Na janela que abrir:
+   - Informe o IP do relógio (ex.: `192.168.1.50`) ou `smalltv.local`.
+   - No painel do relógio, entre em **Miniapps → Home Assistant → Criar chave**, copie a chave de 32 caracteres e clique em **Salvar chave**.
+   - Clique em **Testar conexão** para confirmar relógio e chave.
+   - Escolha o estilo da tela de música (**Música Vidro**, **Música** ou **Música Miniplayer**) e, se quiser, filtre para **Somente Spotify**.
+   - Na parte de **Uso de IA**, clique em **Configurar hooks** para habilitar o `statusLine` do Claude CLI e do Antigravity CLI. Antes de mudar qualquer coisa, a janela mostra o `statusLine` que você já tem e pede confirmação; uma cópia de cada arquivo fica guardada (`.bak-tokensmall`) e **Restaurar hooks** volta para ela.
+4. Ao fechar no **X**, o app continua rodando silencioso na **bandeja do Windows** (ao lado do relógio do sistema). Clique com o botão direito no ícone do tomate para pausar/retomar Música ou IAs, trocar o estilo de capa, atualizar na hora ou abrir a janela de novo.
+
+### Opção B: executável único (`SmallTV-Companheiro.exe`, sem precisar de Python)
+Quem baixar o `SmallTV-Companheiro.exe` gerado pelo workflow [companheiro.yml](../../.github/workflows/companheiro.yml) só precisa dar duplo clique para abrir.
+
+> **Aviso:** o `.exe` não tem assinatura digital. O Windows SmartScreen e alguns antivírus podem bloqueá-lo ou avisar na primeira vez. Se preferir não liberar, use a Opção A (Python), que roda o mesmo código aberto deste repositório.
+
+Para gerar o `.exe` localmente nesta máquina:
+```powershell
+powershell -ExecutionPolicy Bypass -File miniapps/companheiro/empacotar.ps1 -InstalarDeps
+```
+O executável sai em `build/SmallTV-Companheiro.exe`.
+
+## Privacidade e segurança (Regra K13)
+
+| O `SmallTV Companheiro` faz | O `SmallTV Companheiro` NÃO faz |
+|---|---|
+| Guarda apenas preferências não sensíveis em `%LOCALAPPDATA%\SmallTV-Companheiro\config.json` | Gravar a chave do relógio em arquivo de configuração, atalho ou log |
+| Salva a chave de escrita no **Gerenciador de Credenciais do Windows** (`SmallTV-Pomodoro/companheiro`, ou usa `SMALLTV_CHAVE` / credencial legada do `tokensmall`) | Guardar senha do painel ou pedir login/cookies do Spotify |
+| Conversa só com IP privado local (`192.168.x.x`) ou `*.local`, sem proxy e sem seguir redirecionamento `3xx` | Enviar dados para a internet |
+| Lê uso de IA só de arquivos locais e comandos oficiais (`codex app-server`, `agy -p /usage`) conforme `tokensmall.py` | Ler arquivos de credenciais, cookies ou keychain de IAs |
+
+## Testes
+
+```bash
+python -I miniapps/companheiro/test_companheiro.py
+```

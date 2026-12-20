@@ -1,0 +1,4 @@
+# a cópia do oficial é conferida byte a byte (miniapps/test_origem.py): sem conversão de fim de linha
+miniapps/tokensmall/** -text
+miniapps/musica/** -text
+miniapps/ORIGEM.txt -text

@@ -38,7 +38,9 @@ $pyArgs = @(
   "-m", "PyInstaller",
   "--noconfirm",
   "--clean",
-  "--onefile",
+  # Pasta, nao arquivo unico: o Claude Code chama o .exe a cada mensagem (statusLine), e o arquivo unico se
+  # descompacta inteiro em toda chamada (cerca de 4 s, contra menos de 0,5 s em pasta)
+  "--onedir",
   "--windowed",
   "--name", "SmallTV-Companheiro",
   "--icon", $icoPath,
@@ -48,6 +50,12 @@ $pyArgs = @(
   "--paths", $compDir,
   "--add-data", "${musicaPy};miniapps/musica",
   "--add-data", "${tokensmallPy};miniapps/tokensmall",
+  # musica.py e tokensmall.py entram como dados e o motor os carrega pelo caminho: sem isto o PyInstaller nao ve os
+  # imports deles (glob, uuid) e o .exe para na abertura com ModuleNotFoundError
+  "--paths", (Split-Path -Parent $musicaPy),
+  "--paths", (Split-Path -Parent $tokensmallPy),
+  "--hidden-import", "musica",
+  "--hidden-import", "tokensmall",
   "--hidden-import", "PIL.Image",
   "--hidden-import", "PIL.ImageFilter",
   "--hidden-import", "PIL.ImageOps",
@@ -57,5 +65,5 @@ $pyArgs = @(
 python @pyArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$exeGerado = Join-Path $SaidaDir "SmallTV-Companheiro.exe"
+$exeGerado = Join-Path (Join-Path $SaidaDir "SmallTV-Companheiro") "SmallTV-Companheiro.exe"
 Write-Host "Executavel gerado em: $exeGerado"

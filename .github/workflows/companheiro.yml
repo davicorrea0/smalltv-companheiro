@@ -34,10 +34,13 @@ jobs:
         shell: pwsh
         run: |
           & miniapps/companheiro/empacotar.ps1
-          if (-not (Test-Path build/SmallTV-Companheiro.exe)) { throw "SmallTV-Companheiro.exe nao gerado" }
+          if (-not (Test-Path build/SmallTV-Companheiro/SmallTV-Companheiro.exe)) { throw "SmallTV-Companheiro.exe nao gerado" }
+
+      - name: Rodar o .exe (modulos incluidos, hook do Claude grava e responde rapido)
+        run: python -I miniapps/companheiro/conferir_exe.py build/SmallTV-Companheiro/SmallTV-Companheiro.exe
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: SmallTV-Companheiro-windows
-          path: build/SmallTV-Companheiro.exe
+          path: build/SmallTV-Companheiro
           retention-days: 30

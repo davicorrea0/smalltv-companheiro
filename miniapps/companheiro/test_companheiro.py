@@ -6,9 +6,11 @@ import os
 import re
 import socketserver
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -356,6 +358,22 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
             app.root.update()
             self.assertFalse(app.var_musica_ativa.get())
             app.sair()
+
+    def test_statusline_grava_sem_carregar_janela_nem_pillow(self):
+        entrada = json.dumps({"rate_limits": {"five_hour": {"used_percentage": 42, "resets_at": int(time.time()) + 7200}}})
+        codigo = (
+            "import runpy, sys\n"
+            "sys.argv = ['companheiro.py', 'statusline', '--silencioso']\n"
+            "try:\n    runpy.run_path(%r, run_name='__main__')\n"
+            "except SystemExit as e:\n    assert not e.code, e.code\n"
+            "assert not {'PIL', 'tkinter', 'motor', 'bandeja'} & set(sys.modules)\n"
+        ) % os.path.join(AQUI, "companheiro.py")
+        with tempfile.TemporaryDirectory() as td:
+            r = subprocess.run([sys.executable, "-c", codigo], input=entrada, capture_output=True, text=True,
+                               env=dict(os.environ, TOKENSMALL_DIR=td), timeout=30)
+            self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+            with open(os.path.join(td, "claude.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f)["limites"]["5"]["pct"], 42.0)
 
     def test_regra1_sem_credenciais_ia_ou_chaves_em_disco(self):
         proibidos = (".credentials.json", "auth.json", "api.anthropic.com", "chatgpt.com", "Cookies", CHAVE_FALSA_LOWER)

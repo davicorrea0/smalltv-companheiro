@@ -12,10 +12,14 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 if AQUI not in sys.path:
     sys.path.insert(0, AQUI)
 
-import bandeja
-import config_comp
-import credenciais
-import motor
+if sys.argv[1:2] == ["statusline"]:
+    # O Claude Code chama isto a cada mensagem: sem carregar a janela, a bandeja nem o Pillow.
+    bandeja = config_comp = credenciais = motor = None
+else:
+    import bandeja
+    import config_comp
+    import credenciais
+    import motor
 
 _MUTEX_NOME = "Local\\SmallTVPomodoroCompanheiro"
 
@@ -67,7 +71,11 @@ def _executar_ver():
 
 
 def _executar_statusline(silencioso=False):
-    _, tokensmall_mod = motor.carregar_modulos()
+    pasta = os.path.join(os.path.dirname(AQUI), "tokensmall")
+    if not getattr(sys, "frozen", False) and pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import tokensmall as tokensmall_mod  # no .exe vem do pacote (--hidden-import no empacotar.ps1)
+
     ns = argparse.Namespace(silencioso=silencioso)
     return tokensmall_mod.cmd_statusline(ns)
 

@@ -22,6 +22,7 @@ import bandeja
 import config_comp
 import credenciais
 import motor
+import sistema
 
 CHAVE_FALSA = "0123456789abcdef0123456789ABCDEF"
 CHAVE_FALSA_LOWER = CHAVE_FALSA.lower()
@@ -170,6 +171,7 @@ class TestConfigECredenciais(unittest.TestCase):
             credenciais.normalizar_chave(invalido)
         self.assertNotIn(invalido, str(ctx.exception))
 
+    @unittest.skipUnless(os.name == "nt", "pythonw e atalho da Store só existem no Windows")
     def test_resolver_pythonw_rejeita_windowsapps(self):
         escolhido = credenciais.resolver_pythonw([
             r"C:\Users\alguem\AppData\Local\Microsoft\WindowsApps\pythonw.exe",
@@ -526,6 +528,125 @@ class TestCorrecoesDaRevisao(unittest.TestCase):
         self.assertIn("GSMTC negou o acesso", eng.estado_snapshot()["musica"]["erro"])
 
 
+def _todos(w):
+    yield w
+    for filho in w.winfo_children():
+        yield from _todos(filho)
+
+
+class _CofreFalso:
+    """No lugar do security (Mac) e do secret-tool (Linux): guarda o que recebeu e com que argumentos."""
+
+    def __init__(self, mac, falha=None):
+        self.mac, self.falha, self.valor, self.args, self.leituras = mac, falha, None, [], 0
+
+    def __call__(self, args, input=None, **kw):
+        self.args.append(list(args))
+        if self.falha:
+            raise self.falha
+        r = lambda rc, out="", err="": subprocess.CompletedProcess(args, rc, out, err)  # noqa: E731
+        if args[1] in ("lookup", "find-generic-password"):
+            self.leituras += 1
+            return r(0, self.valor + "\n") if self.valor else r(44 if self.mac else 1)
+        if args[1] == "store":
+            self.valor = input
+        elif args[1] == "-i":
+            self.valor = re.search(r"-w (\w+)\n$", input).group(1)
+        else:
+            self.valor = None
+        return r(0)
+
+
+class TestMacELinux(unittest.TestCase):
+    """O cofre é simulado, então estes rodam em qualquer sistema."""
+
+    def setUp(self):
+        credenciais.esquecer_cache()
+        self.addCleanup(credenciais.esquecer_cache)
+
+    def _cofre(self, mac, **kw):
+        falso = _CofreFalso(mac, **kw)
+        for alvo, attr, valor in ((credenciais.sistema, "MAC", mac), (credenciais.subprocess, "run", falso)):
+            p = mock.patch.object(alvo, attr, valor)
+            p.start()
+            self.addCleanup(p.stop)
+        return falso
+
+    def test_chave_vai_e_volta_sem_aparecer_nos_argumentos(self):
+        for mac in (True, False):
+            with self.subTest(mac=mac):
+                falso = self._cofre(mac)
+                credenciais._gravar_cofre("alvo", CHAVE_FALSA_LOWER)
+                self.assertEqual(credenciais._ler_cofre("alvo"), CHAVE_FALSA_LOWER)
+                self.assertNotIn(CHAVE_FALSA_LOWER, repr(falso.args), "argumento aparece na lista de processos")
+                self.assertTrue(credenciais._apagar_cofre("alvo"))
+                self.assertFalse(credenciais._apagar_cofre("alvo"))
+
+    def test_gravacao_que_nao_ficou_e_erro(self):
+        falso = self._cofre(True)
+        with mock.patch.object(falso, "valor", None), mock.patch.object(credenciais, "_ler_cofre", return_value=None):
+            with self.assertRaises(RuntimeError) as ctx:
+                credenciais._gravar_cofre("alvo", CHAVE_FALSA_LOWER)
+        self.assertNotIn(CHAVE_FALSA_LOWER, str(ctx.exception))
+
+    def test_cofre_lido_uma_vez_e_erro_nao_derruba(self):
+        falso = self._cofre(False)
+        falso.valor = CHAVE_FALSA_LOWER
+        for _ in range(50):
+            self.assertEqual(credenciais._ler_cofre_com_cache("alvo"), (CHAVE_FALSA_LOWER, "cofre"))
+        self.assertEqual(falso.leituras, 1)
+        credenciais.esquecer_cache()
+        falso.valor = None
+        self.assertEqual(credenciais._ler_cofre_com_cache("alvo"), (None, "ausente"))
+        credenciais.esquecer_cache()
+        falso.falha = subprocess.TimeoutExpired("x", 1)
+        self.assertEqual(credenciais._ler_cofre_com_cache("alvo"), (None, "erro"))
+        credenciais.esquecer_cache()
+        falso.falha = FileNotFoundError()
+        with self.assertRaisesRegex(RuntimeError, "libsecret-tools"):
+            credenciais._gravar_cofre("alvo", CHAVE_FALSA_LOWER)
+
+    def test_janela_nao_le_o_cofre(self):
+        """Fora do Windows, só as threads do motor leem a chave: um cofre bloqueado não pode travar a janela."""
+        with mock.patch.object(motor.sistema, "WINDOWS", False), \
+                mock.patch.object(credenciais, "ler_chave", side_effect=AssertionError("leu na thread da janela")):
+            eng = motor.MotorCompanheiro(cfg=dict(config_comp.CONFIG_PADRAO))
+            eng.atualizar_config(dict(config_comp.CONFIG_PADRAO))
+            eng.forcar_atualizacao()
+
+    def test_statusline_protege_o_caminho_do_shell(self):
+        import shlex
+        with mock.patch.object(motor.sistema, "WINDOWS", False):
+            for cam in ("/usr/bin/python3", "/Users/a b/$(x)/`y`/\"z\".py"):
+                self.assertEqual(shlex.split(motor._caminho_cmd(cam)), [cam])
+
+    @unittest.skipIf(os.name == "nt", "no Windows a trava é um mutex")
+    def test_segunda_instancia_e_recusada(self):
+        with tempfile.TemporaryDirectory() as td:
+            um = sistema.travar_instancia(td)
+            self.assertTrue(um)
+            self.assertIs(sistema.travar_instancia(td), False)
+            um.close()
+            dois = sistema.travar_instancia(td)
+            self.assertTrue(dois)
+            dois.close()
+
+    @unittest.skipUnless(os.environ.get("COFRE_REAL") and os.name != "nt", "só com COFRE_REAL=1 (CI)")
+    def test_cofre_real_ida_e_volta(self):
+        alvo = "SmallTV-Pomodoro/teste-%d" % os.getpid()
+        try:
+            self.assertIsNone(credenciais._ler_cofre(alvo))
+            credenciais.guardar_chave(CHAVE_FALSA, alvo)
+            self.assertEqual(credenciais.ler_chave(alvo, aceitar_env=False), (CHAVE_FALSA_LOWER, "cofre"))
+            outra = CHAVE_FALSA_LOWER[::-1]
+            credenciais.guardar_chave(outra, alvo)
+            self.assertEqual(credenciais.ler_chave(alvo, aceitar_env=False)[0], outra)
+        finally:
+            credenciais._apagar_cofre(alvo)
+        credenciais.esquecer_cache()
+        self.assertEqual(credenciais.ler_chave(alvo, aceitar_env=False), (None, "ausente"))
+
+
 class TestBandejaUIEPrivacidade(unittest.TestCase):
     def test_icone_dib_ico_e_hicon(self):
         dib = bandeja.montar_dib_icone("OK_MUSICA")
@@ -551,8 +672,24 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
             try:
                 app = janela.JanelaCompanheiro(eng, pasta=td, minimizado=True)
             except tk.TclError as err:
+                if os.environ.get("CI"):
+                    raise  # no CI a tela tem de abrir: pular aqui esconderia a janela quebrada
                 self.skipTest(f"Tk indisponivel sem display: {err}")
             app.atualizar_status()
+            app.root.update()
+            # sem bandeja, a janela não pode sumir: minimizada ela volta pelo Dock ou pela barra de tarefas
+            self.assertEqual(app.root.state() == "withdrawn", sistema.WINDOWS)
+            app.mostrar()
+            app.root.update()
+            for w in _todos(app.root):
+                if w.winfo_class() in ("Label", "Button", "Checkbutton", "Radiobutton"):
+                    self.assertLessEqual(w.winfo_rootx() + w.winfo_width(), app.root.winfo_rootx() + app.root.winfo_width(),
+                                         f"texto cortado: {w.cget('text')}")
+                    if w.winfo_manager() and w.winfo_viewable():
+                        self.assertLessEqual(w.winfo_rooty() + w.winfo_height(), app.root.winfo_rooty() + app.root.winfo_height(),
+                                             f"abaixo da janela: {w.cget('text')}")
+            rodape = [w for w in _todos(app.root) if w.winfo_class() in ("Label", "Button") and w.cget("text") == "Sair"]
+            self.assertTrue(rodape and rodape[0].winfo_viewable(), "o botão Sair não aparece")
             app.sincronizar_da_config(dict(config_comp.CONFIG_PADRAO, musica_ativa=False))
             app.root.update()
             self.assertFalse(app.var_musica_ativa.get())
@@ -577,7 +714,7 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
     def test_regra1_sem_credenciais_ia_ou_chaves_em_disco(self):
         proibidos = (".credentials.json", "auth.json", "api.anthropic.com", "chatgpt.com", "Cookies", CHAVE_FALSA_LOWER)
         for nome in sorted(os.listdir(AQUI)):
-            if nome == "test_companheiro.py" or not nome.endswith((".py", ".ps1", ".vbs", ".bat")):
+            if nome == "test_companheiro.py" or not nome.endswith((".py", ".ps1", ".vbs", ".bat", ".sh", ".command")):
                 continue
             with open(os.path.join(AQUI, nome), encoding="utf-8") as f:
                 txt = f.read()

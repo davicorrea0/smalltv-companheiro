@@ -1,8 +1,8 @@
 """Armazenamento seguro da chave de escrita e atalho de inicializacao no Windows.
 
-A chave de escrita (32 caracteres hexadecimais) fica apenas no Gerenciador de
-Credenciais do Windows (advapi32 CredWriteW/CredReadW) ou na variavel de ambiente
-SMALLTV_CHAVE. Nunca e gravada em arquivo de configuracao, atalho (.lnk) ou log.
+A chave de escrita (32 caracteres hexadecimais) fica apenas no cofre do sistema (Gerenciador de
+Credenciais do Windows, Keychain do Mac ou Secret Service do Linux) ou na variavel de ambiente
+SMALLTV_CHAVE. Nunca e gravada em arquivo de configuracao, atalho (.lnk) ou log, nem passada como argumento.
 """
 import ctypes
 from ctypes import wintypes
@@ -11,6 +11,13 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
+
+try:
+    from . import sistema
+except ImportError:
+    import sistema
 
 ALVO_PADRAO = "SmallTV-Pomodoro/companheiro"
 ALVO_LEGADO = "SmallTV-Pomodoro/tokensmall"
@@ -105,6 +112,88 @@ def _ler_credencial_windows(alvo):
         _ADVAPI32.CredFree(pcred)
 
 
+# Mac e Linux: o cofre é lido por um programa do sistema. O motor precisa da chave a cada segundo, então o que foi lido
+# fica na memória; "sem chave" e erro valem por pouco tempo, para uma chave criada por fora ou um cofre desbloqueado
+# aparecerem sozinhos.
+_SECURITY = "/usr/bin/security"
+_CONTA = "smalltv"
+_VALE_AUSENTE = 30
+PRAZO_COFRE = 20  # s: o sistema pode abrir uma janela pedindo para desbloquear o cofre
+_cache = {}
+_trava_cache = threading.Lock()
+
+
+def _rodar_cofre(args, entrada=None):
+    try:
+        return subprocess.run(args, input=entrada, stdin=subprocess.DEVNULL if entrada is None else None,
+                              capture_output=True, text=True, timeout=PRAZO_COFRE)
+    except FileNotFoundError:
+        raise RuntimeError(
+            "falta o programa secret-tool para guardar a chave: sudo apt install libsecret-tools "
+            "(ou use a variável SMALLTV_CHAVE)" if not sistema.MAC else "não encontrei o programa security do Mac"
+        ) from None
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"o {sistema.COFRE} não respondeu; desbloqueie e tente de novo") from None
+
+
+def _ler_cofre(alvo):
+    if sistema.MAC:
+        r = _rodar_cofre([_SECURITY, "find-generic-password", "-s", alvo, "-a", _CONTA, "-w"])
+        ausente = r.returncode == 44  # errSecItemNotFound
+    else:
+        r = _rodar_cofre(["secret-tool", "lookup", "service", alvo, "account", _CONTA])
+        ausente = r.returncode == 1 and not r.stderr.strip()
+    if r.returncode == 0:
+        valor = r.stdout.strip()
+        return valor.lower() if _RE_CHAVE.fullmatch(valor) else None
+    if ausente:
+        return None
+    raise RuntimeError(f"não consegui ler o {sistema.COFRE} (código {r.returncode})")
+
+
+def _gravar_cofre(alvo, chave):
+    # a chave vai pela entrada padrão: em argumento, ela apareceria na lista de processos
+    if sistema.MAC:
+        r = _rodar_cofre([_SECURITY, "-i"], f'add-generic-password -U -s "{alvo}" -a {_CONTA} -w {chave}\n')
+    else:
+        r = _rodar_cofre(["secret-tool", "store", "--label=SmallTV Companheiro", "service", alvo, "account", _CONTA], chave)
+    # o "security -i" pode sair com 0 mesmo quando o comando de dentro falha: vale o que ficou gravado
+    if r.returncode != 0 or _ler_cofre(alvo) != chave:
+        raise RuntimeError(f"não foi possível gravar a chave no {sistema.COFRE} (código {r.returncode})")
+
+
+def _apagar_cofre(alvo):
+    if _ler_cofre(alvo) is None:
+        return False
+    if sistema.MAC:
+        r = _rodar_cofre([_SECURITY, "delete-generic-password", "-s", alvo, "-a", _CONTA])
+    else:
+        r = _rodar_cofre(["secret-tool", "clear", "service", alvo, "account", _CONTA])
+    if r.returncode != 0:
+        raise RuntimeError(f"não foi possível remover a chave do {sistema.COFRE} (código {r.returncode})")
+    return True
+
+
+def _ler_cofre_com_cache(alvo):
+    with _trava_cache:
+        chave, origem, quando = _cache.get(alvo, (None, "", 0.0))
+        if chave or (origem and time.monotonic() - quando < _VALE_AUSENTE):
+            return chave, origem
+        try:
+            chave = _ler_cofre(alvo)
+            origem = "cofre" if chave else "ausente"
+        except (OSError, RuntimeError):
+            chave, origem = None, "erro"
+        _cache[alvo] = (chave, origem, time.monotonic())
+        return chave, origem
+
+
+def esquecer_cache():
+    """A próxima leitura consulta o cofre de novo (no Windows, toda leitura já consulta)."""
+    with _trava_cache:
+        _cache.clear()
+
+
 def ler_chave(alvo=ALVO_PADRAO, aceitar_env=True, incluir_legado=True):
     """Retorna (chave_ou_None, origem) com prioridade: env > credencial principal > legado."""
     if aceitar_env:
@@ -119,14 +208,17 @@ def ler_chave(alvo=ALVO_PADRAO, aceitar_env=True, incluir_legado=True):
             legado = _ler_credencial_windows(ALVO_LEGADO)
             if legado:
                 return legado, "windows_legado"
-    return None, "ausente"
+        return None, "ausente"
+    return _ler_cofre_com_cache(alvo)
 
 
 def guardar_chave(chave, alvo=ALVO_PADRAO):
-    """Salva a chave normalizada (32 hex) apenas no Gerenciador de Credenciais do Windows."""
-    if os.name != "nt":
-        raise RuntimeError("Gerenciador de Credenciais disponível somente no Windows")
+    """Salva a chave normalizada (32 hex) apenas no cofre do sistema."""
     normalizada = normalizar_chave(chave)
+    if os.name != "nt":
+        _gravar_cofre(alvo, normalizada)
+        esquecer_cache()
+        return
     blob = normalizada.encode("utf-16-le")
     buf = (ctypes.c_ubyte * len(blob)).from_buffer_copy(blob)
     cred = _CREDENTIALW()
@@ -147,9 +239,10 @@ def guardar_chave(chave, alvo=ALVO_PADRAO):
 
 
 def apagar_chave(alvo=ALVO_PADRAO):
-    """Remove a credencial do Gerenciador de Credenciais do Windows."""
+    """Remove a credencial do cofre do sistema."""
     if os.name != "nt":
-        return False
+        esquecer_cache()
+        return _apagar_cofre(alvo) if alvo == ALVO_PADRAO else False  # o alvo legado só existiu no Windows
     ok = _ADVAPI32.CredDeleteW(alvo, CRED_TYPE_GENERIC, 0)
     if ok:
         return True

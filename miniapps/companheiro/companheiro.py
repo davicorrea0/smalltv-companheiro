@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SmallTV Companheiro: sincroniza musica (Spotify/Windows) e uso de IAs no SmallTV Pomodoro."""
+"""SmallTV Companheiro: sincroniza musica (Spotify e outros players) e uso de IAs no SmallTV Pomodoro."""
 import argparse
 import ctypes
 import json
@@ -14,19 +14,20 @@ if AQUI not in sys.path:
 
 if sys.argv[1:2] == ["statusline"]:
     # O Claude Code chama isto a cada mensagem: sem carregar a janela, a bandeja nem o Pillow.
-    bandeja = config_comp = credenciais = motor = None
+    bandeja = config_comp = credenciais = motor = sistema = None
 else:
     import bandeja
     import config_comp
     import credenciais
     import motor
+    import sistema
 
 _MUTEX_NOME = "Local\\SmallTVPomodoroCompanheiro"
 
 
 def _adquirir_mutex():
     if os.name != "nt":
-        return None
+        return sistema.travar_instancia(config_comp.pasta_dados())
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
     k32.CreateMutexW.restype = ctypes.c_void_p
@@ -45,10 +46,13 @@ def _liberar_mutex(handle):
         k32.CloseHandle.argtypes = [ctypes.c_void_p]
         k32.CloseHandle.restype = ctypes.c_bool
         k32.CloseHandle(handle)
+    elif handle:
+        handle.close()
 
 
 def _avisar_ja_aberto():
     if os.name != "nt":
+        print("O SmallTV Companheiro já está aberto.", file=sys.stderr)
         return
     ctypes.WinDLL("user32").MessageBoxW(
         None,
@@ -99,11 +103,18 @@ def _executar_app(minimizado=False):
             _avisar_ja_aberto()
         return 0
 
-    import janela  # lazy import para permitir CLI sem Tk
+    try:
+        import janela  # lazy import para permitir CLI sem Tk
+    except ImportError as err:
+        if sistema.WINDOWS or "tkinter" not in str(err):
+            raise
+        _liberar_mutex(mutex)
+        print(f"Falta o Tk, que desenha a janela: {sistema.DICA_TK}.", file=sys.stderr)
+        return 1
 
     cfg = config_comp.carregar_config()
-    chave, _ = credenciais.ler_chave()
-    iniciar_oculto = bool(minimizado and chave)
+    # fora do Windows a janela só minimiza e o cofre pode demorar: nem consulta a chave aqui
+    iniciar_oculto = bool(minimizado and (not sistema.WINDOWS or credenciais.ler_chave()[0]))
 
     eng = motor.MotorCompanheiro(cfg=cfg)
     ui_ref = [None]

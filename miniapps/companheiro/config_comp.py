@@ -5,6 +5,11 @@ import os
 import tempfile
 import time
 
+try:
+    from . import sistema
+except ImportError:
+    import sistema
+
 VERSAO = "0.1.0"
 
 PACOTES_MUSICA = (
@@ -31,14 +36,10 @@ CONFIG_PADRAO = {
 
 
 def pasta_dados():
-    """Pasta de estado/preferencias do companheiro (%LOCALAPPDATA%\\SmallTV-Companheiro)."""
+    """Pasta de estado/preferencias do companheiro (no Windows, %LOCALAPPDATA%\\SmallTV-Companheiro)."""
     if os.environ.get("SMALLTV_COMPANHEIRO_DIR"):
         return os.environ["SMALLTV_COMPANHEIRO_DIR"]
-    if os.name == "nt":
-        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-        return os.path.join(base, "SmallTV-Companheiro")
-    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-    return os.path.join(base, "smalltv-companheiro")
+    return sistema.pasta_dados()
 
 
 def destino_seguro(texto):

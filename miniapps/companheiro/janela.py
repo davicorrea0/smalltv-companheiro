@@ -2,16 +2,17 @@
 import os
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import font as tkfont, messagebox, ttk
 import webbrowser
 
 try:
-    from . import bandeja, config_comp, credenciais, motor
+    from . import bandeja, config_comp, credenciais, motor, sistema
 except ImportError:
     import bandeja
     import config_comp
     import credenciais
     import motor
+    import sistema
 
 BG = "#111217"
 CARD = "#1A1C24"
@@ -28,7 +29,7 @@ CLAUDE = "#D97757"
 CODEX = "#979CFF"
 AGY = "#5486EA"
 
-PRESET_TODOS = "Qualquer player do Windows"
+PRESET_TODOS = f"Qualquer player do {sistema.NOME}"
 PRESET_SPOTIFY = "Somente Spotify"
 PRESET_CUSTOM = "Personalizado"
 
@@ -51,6 +52,10 @@ class JanelaCompanheiro:
         self.root.configure(bg=BG)
         self.root.geometry("560x640")
         self.root.minsize(520, 600)
+        self._familia = self._escolher_familia()
+        if not sistema.WINDOWS:
+            for classe, cor in (("Button", BORDER), ("Checkbutton", CARD), ("Radiobutton", CARD)):
+                self.root.option_add(f"*{classe}.highlightBackground", cor)  # o contorno padrão é branco
         self._aplicar_icone_janela()
         self._configurar_estilos()
 
@@ -77,21 +82,57 @@ class JanelaCompanheiro:
         self.var_startup = tk.BooleanVar(value=credenciais.inicializacao_ativa() if os.name == "nt" else False)
 
         self._montar_ui()
+        self._ajustar_tamanho()
         self._atualizar_badge_chave()
         self._alternar_preset_ui()
         self.root.protocol("WM_DELETE_WINDOW", self.esconder)
 
         if minimizado:
-            self.root.withdraw()
+            self.esconder()
         self.atualizar_status()
         self.root.after(1000, self._tick)
 
+    def _escolher_familia(self):
+        if sistema.WINDOWS:
+            return "Segoe UI"
+        if sistema.MAC:
+            return "Helvetica Neue"
+        tem = set(tkfont.families(self.root))
+        return next((f for f in ("Ubuntu", "Noto Sans", "Cantarell", "DejaVu Sans") if f in tem), "Helvetica")
+
+    def _f(self, tamanho, *estilo):
+        # no Mac um ponto é um pixel: o mesmo número sai menor que no Windows
+        return (self._familia, tamanho + 3 if sistema.MAC else tamanho, *estilo)
+
+    def _ajustar_tamanho(self):
+        """A fonte e a escala da tela variam: a janela cresce até caber tudo, inclusive o rodapé."""
+        self.root.update_idletasks()
+        larg, alt = max(560, self.root.winfo_reqwidth()), self.root.winfo_reqheight()
+        self.root.geometry(f"{larg}x{alt}")
+        self.root.minsize(larg, alt)
+
     def _aplicar_icone_janela(self):
+        if not sistema.WINDOWS:
+            self._aplicar_icone_png()
+            return
         try:
             ico_path = os.path.join(self.pasta or config_comp.pasta_dados(), "smalltv.ico")
             bandeja.salvar_ico(ico_path, "OK_MUSICA")
             self.root.iconbitmap(ico_path)
         except Exception:
+            pass
+
+    def _aplicar_icone_png(self):
+        """.ico só existe no Windows: o mesmo tomate vira uma imagem do Tk, ampliada 4x."""
+        try:
+            img = tk.PhotoImage(master=self.root, width=64, height=64)
+            for y, linha in enumerate(bandeja.pixels_tomate_rgba("OK_MUSICA")):
+                for x, (r, g, b, a) in enumerate(linha):
+                    if a:
+                        img.put(f"#{r:02x}{g:02x}{b:02x}", to=(x * 4, y * 4, x * 4 + 4, y * 4 + 4))
+            self._icone = img  # sem esta referência o Tk perde a imagem
+            self.root.iconphoto(True, img)
+        except tk.TclError:
             pass
 
     def _configurar_estilos(self):
@@ -110,10 +151,35 @@ class JanelaCompanheiro:
         wrap.pack(fill="x", padx=14, pady=6)
         inner = tk.Frame(wrap, bg=CARD)
         inner.pack(fill="x", padx=12, pady=10)
-        tk.Label(inner, text=titulo, bg=CARD, fg=cor_titulo, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 6))
+        tk.Label(inner, text=titulo, bg=CARD, fg=cor_titulo, font=self._f(10, "bold")).pack(anchor="w", pady=(0, 6))
         return inner
 
+    def _btn_mac(self, parent, text, cmd, bg, fg):
+        """O tk.Button do Mac ignora a cor de fundo, e o texto claro some: aqui o botão é um rótulo clicável."""
+        b = tk.Label(parent, text=text, bg=bg, fg=fg, padx=10, pady=5, cursor="hand2", takefocus=1,
+                     font=self._f(9, "bold" if bg == GREEN else "normal"),
+                     highlightthickness=1, highlightbackground=bg, highlightcolor=TEXT)
+        dentro = [False]
+
+        def _entrar(_e):
+            dentro[0] = True
+            if bg != GREEN:
+                b.configure(bg=BTN_HOVER)
+
+        def _sair(_e):
+            dentro[0] = False
+            b.configure(bg=bg)
+
+        b.bind("<Enter>", _entrar)
+        b.bind("<Leave>", _sair)
+        b.bind("<ButtonRelease-1>", lambda _e: cmd() if dentro[0] else None)
+        for tecla in ("<Return>", "<space>"):
+            b.bind(tecla, lambda _e: cmd())
+        return b
+
     def _btn(self, parent, text, cmd, bg=BTN_BG, fg=TEXT):
+        if sistema.MAC:
+            return self._btn_mac(parent, text, cmd, bg, fg)
         return tk.Button(
             parent, text=text, command=cmd, bg=bg, fg=fg,
             activebackground=BTN_HOVER, activeforeground=TEXT,
@@ -126,7 +192,7 @@ class JanelaCompanheiro:
             parent, textvariable=var, width=width, show=show,
             bg=INPUT_BG, fg=TEXT, insertbackground=TEXT,
             relief="flat", highlightbackground=BORDER, highlightthickness=1,
-            font=("Consolas", 9),
+            font=("Consolas", 9) if sistema.WINDOWS else "TkFixedFont",
         )
 
     def _montar_ui(self):
@@ -135,63 +201,63 @@ class JanelaCompanheiro:
         top.pack(fill="x", padx=14, pady=(12, 4))
         left = tk.Frame(top, bg=BG)
         left.pack(side="left", fill="x", expand=True)
-        tk.Label(left, text="SmallTV Companheiro", bg=BG, fg=TEXT, font=("Segoe UI", 14, "bold")).pack(anchor="w")
-        tk.Label(left, textvariable=self.var_resumo_topo, bg=BG, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Label(left, text="SmallTV Companheiro", bg=BG, fg=TEXT, font=self._f(14, "bold")).pack(anchor="w")
+        tk.Label(left, textvariable=self.var_resumo_topo, bg=BG, fg=MUTED, font=self._f(9)).pack(anchor="w")
         self._btn(top, "Abrir painel do relógio", self._abrir_painel).pack(side="right", pady=2)
 
         # Card 1: Relogio e chave
         c1 = self._card(self.root, "Relógio e chave de escrita")
         r1 = tk.Frame(c1, bg=CARD)
         r1.pack(fill="x", pady=2)
-        tk.Label(r1, text="IP ou .local:", bg=CARD, fg=MUTED, width=13, anchor="w", font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(r1, text="IP ou .local:", bg=CARD, fg=MUTED, width=13, anchor="w", font=self._f(9)).pack(side="left")
         self._entry(r1, self.var_ip, width=22).pack(side="left", ipady=3)
         self._btn(r1, "Salvar IP", self._salvar_ip_clicado).pack(side="left", padx=(6, 0))
         self._btn(r1, "Testar conexão", self._testar_clicado).pack(side="left", padx=(6, 0))
 
         r2 = tk.Frame(c1, bg=CARD)
         r2.pack(fill="x", pady=(6, 2))
-        tk.Label(r2, text="Chave (32 hex):", bg=CARD, fg=MUTED, width=13, anchor="w", font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(r2, text="Chave (32 hex):", bg=CARD, fg=MUTED, width=13, anchor="w", font=self._f(9)).pack(side="left")
         self._entry(r2, self.var_chave, width=22, show="•").pack(side="left", ipady=3)
         self._btn(r2, "Salvar chave", self._salvar_chave_clicado, bg=GREEN, fg="#0B0F0D").pack(side="left", padx=(6, 0))
         self._btn(r2, "Apagar", self._apagar_chave_clicado).pack(side="left", padx=(6, 0))
 
         r3 = tk.Frame(c1, bg=CARD)
         r3.pack(fill="x", pady=(4, 0))
-        self.lbl_chave = tk.Label(r3, textvariable=self.var_chave_badge, bg=CARD, fg=WARN, font=("Segoe UI", 8, "bold"))
+        self.lbl_chave = tk.Label(r3, textvariable=self.var_chave_badge, bg=CARD, fg=WARN, font=self._f(8, "bold"))
         self.lbl_chave.pack(side="left")
-        tk.Label(r3, text=" · No painel: Miniapps -> Home Assistant -> Criar chave", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(side="left")
+        tk.Label(r3, text=" · No painel: Miniapps -> Home Assistant -> Criar chave", bg=CARD, fg=MUTED, font=self._f(8)).pack(side="left")
 
-        self.lbl_teste = tk.Label(c1, textvariable=self.var_teste, bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w")
+        self.lbl_teste = tk.Label(c1, textvariable=self.var_teste, bg=CARD, fg=MUTED, font=self._f(8), anchor="w")
         self.lbl_teste.pack(fill="x", pady=(4, 0))
 
         # Card 2: Musica
-        c2 = self._card(self.root, "Música (Spotify e players do Windows)", cor_titulo=GREEN)
+        c2 = self._card(self.root, f"Música (Spotify e players do {sistema.NOME})", cor_titulo=GREEN)
         r_m1 = tk.Frame(c2, bg=CARD)
         r_m1.pack(fill="x", pady=(0, 6))
         tk.Checkbutton(
             r_m1, text="Ativar sincronização de música", variable=self.var_musica_ativa,
             command=self._salvar_preferencias, bg=CARD, fg=TEXT, selectcolor=INPUT_BG,
-            activebackground=CARD, activeforeground=TEXT, font=("Segoe UI", 9, "bold"),
+            activebackground=CARD, activeforeground=TEXT, font=self._f(9, "bold"),
         ).pack(side="left")
         tk.Checkbutton(
             r_m1, text="Mostrar no relógio ao trocar", variable=self.var_mostrar,
             command=self._salvar_preferencias, bg=CARD, fg=MUTED, selectcolor=INPUT_BG,
-            activebackground=CARD, activeforeground=TEXT, font=("Segoe UI", 8),
+            activebackground=CARD, activeforeground=TEXT, font=self._f(8),
         ).pack(side="right")
 
-        tk.Label(c2, text="Modelo de tela no relógio:", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w")
+        tk.Label(c2, text="Modelo de tela no relógio:", bg=CARD, fg=MUTED, font=self._f(8)).pack(anchor="w")
         r_pkg = tk.Frame(c2, bg=CARD)
         r_pkg.pack(fill="x", pady=(2, 6))
         for pkg_id, rotulo, _ in config_comp.PACOTES_MUSICA:
             tk.Radiobutton(
                 r_pkg, text=rotulo.split(" (")[0], value=pkg_id, variable=self.var_pacote,
                 command=self._trocar_pacote, bg=CARD, fg=TEXT, selectcolor=INPUT_BG,
-                activebackground=CARD, activeforeground=TEXT, font=("Segoe UI", 9),
+                activebackground=CARD, activeforeground=TEXT, font=self._f(9),
             ).pack(side="left", padx=(0, 10))
 
         r_fil = tk.Frame(c2, bg=CARD)
         r_fil.pack(fill="x", pady=2)
-        tk.Label(r_fil, text="Fonte:", bg=CARD, fg=MUTED, width=6, anchor="w", font=("Segoe UI", 9)).pack(side="left")
+        tk.Label(r_fil, text="Fonte:", bg=CARD, fg=MUTED, width=6, anchor="w", font=self._f(9)).pack(side="left")
         combo = ttk.Combobox(
             r_fil, textvariable=self.var_preset, values=(PRESET_TODOS, PRESET_SPOTIFY, PRESET_CUSTOM),
             state="readonly", width=26,
@@ -200,19 +266,22 @@ class JanelaCompanheiro:
         combo.bind("<<ComboboxSelected>>", lambda _e: self._on_preset_mudou())
 
         self.row_custom = tk.Frame(c2, bg=CARD)
-        tk.Label(self.row_custom, text="App:", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(side="left")
+        tk.Label(self.row_custom, text="App:", bg=CARD, fg=MUTED, font=self._f(8)).pack(side="left")
         self._entry(self.row_custom, self.var_app, width=14).pack(side="left", padx=(4, 8), ipady=2)
-        tk.Label(self.row_custom, text="Ignorar:", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(side="left")
+        tk.Label(self.row_custom, text="Ignorar:", bg=CARD, fg=MUTED, font=self._f(8)).pack(side="left")
         self._entry(self.row_custom, self.var_ignorar, width=14).pack(side="left", padx=(4, 6), ipady=2)
         self._btn(self.row_custom, "Aplicar", self._salvar_preferencias).pack(side="left")
 
-        self.lbl_musica = tk.Label(c2, textvariable=self.var_musica_status, bg=CARD, fg=TEXT, font=("Segoe UI", 9), anchor="w")
+        self.lbl_musica = tk.Label(c2, textvariable=self.var_musica_status, bg=CARD, fg=TEXT, font=self._f(9), anchor="w")
         self.lbl_musica.pack(fill="x", pady=(6, 0))
         if not motor.PIL_DISPONIVEL:
             tk.Label(
-                c2, text="Aviso: Pillow ausente — capa desativada (pip install pillow ou use o .exe).",
-                bg=CARD, fg=WARN, font=("Segoe UI", 8), anchor="w",
+                c2, text=f"Aviso: Pillow ausente, capa desativada ({sistema.DICA_PILLOW}).",
+                bg=CARD, fg=WARN, font=self._f(8), anchor="w",
             ).pack(fill="x", pady=(2, 0))
+
+        if not self.motor.tem_musica:
+            c2.master.pack_forget()
 
         # Card 3: IAs
         c3 = self._card(self.root, "Uso de IA (Codex · Antigravity · Claude)", cor_titulo=CODEX)
@@ -221,7 +290,7 @@ class JanelaCompanheiro:
         tk.Checkbutton(
             r_i1, text="Ativar envio do uso de IA", variable=self.var_ia_ativa,
             command=self._salvar_preferencias, bg=CARD, fg=TEXT, selectcolor=INPUT_BG,
-            activebackground=CARD, activeforeground=TEXT, font=("Segoe UI", 9, "bold"),
+            activebackground=CARD, activeforeground=TEXT, font=self._f(9, "bold"),
         ).pack(side="left")
         self._btn(r_i1, "Atualizar agora", self.motor.forcar_atualizacao).pack(side="right")
         self._btn(r_i1, "Restaurar hooks", self._restaurar_hooks_clicado).pack(side="right", padx=(0, 6))
@@ -232,10 +301,10 @@ class JanelaCompanheiro:
         for nome, cor, var in (("CLAUDE", CLAUDE, self.var_claude), ("CODEX", CODEX, self.var_codex), ("ANTIGRAVITY", AGY, self.var_agy)):
             box = tk.Frame(badges, bg=INPUT_BG, highlightbackground=BORDER, highlightthickness=1)
             box.pack(side="left", fill="x", expand=True, padx=3)
-            tk.Label(box, text=nome, bg=INPUT_BG, fg=cor, font=("Segoe UI", 8, "bold")).pack(anchor="w", padx=8, pady=(4, 0))
-            tk.Label(box, textvariable=var, bg=INPUT_BG, fg=TEXT, font=("Segoe UI", 9, "bold")).pack(anchor="w", padx=8, pady=(0, 5))
+            tk.Label(box, text=nome, bg=INPUT_BG, fg=cor, font=self._f(8, "bold")).pack(anchor="w", padx=8, pady=(4, 0))
+            tk.Label(box, textvariable=var, bg=INPUT_BG, fg=TEXT, font=self._f(9, "bold")).pack(anchor="w", padx=8, pady=(0, 5))
 
-        tk.Label(c3, textvariable=self.var_ia_msg, bg=CARD, fg=MUTED, font=("Segoe UI", 8), anchor="w", justify="left").pack(fill="x")
+        tk.Label(c3, textvariable=self.var_ia_msg, bg=CARD, fg=MUTED, font=self._f(8), anchor="w", justify="left").pack(fill="x")
 
         # Rodape
         foot = tk.Frame(self.root, bg=BG)
@@ -244,10 +313,10 @@ class JanelaCompanheiro:
             tk.Checkbutton(
                 foot, text="Iniciar junto com o Windows", variable=self.var_startup,
                 command=self._alternar_startup, bg=BG, fg=TEXT, selectcolor=INPUT_BG,
-                activebackground=BG, activeforeground=TEXT, font=("Segoe UI", 9),
+                activebackground=BG, activeforeground=TEXT, font=self._f(9),
             ).pack(side="left")
         self._btn(foot, "Sair", self.sair).pack(side="right")
-        self._btn(foot, "Minimizar p/ bandeja", self.esconder).pack(side="right", padx=(0, 8))
+        self._btn(foot, "Minimizar p/ bandeja" if sistema.WINDOWS else "Minimizar", self.esconder).pack(side="right", padx=(0, 8))
 
     def _inferir_preset(self, app, ignorar):
         a = (app or "").strip().lower()
@@ -332,28 +401,35 @@ class JanelaCompanheiro:
             self.var_teste.set(str(err))
             return
         self.var_chave.set("")
-        self._atualizar_badge_chave()
         self._salvar_preferencias()
         self.motor.forcar_atualizacao()
         self.lbl_teste.configure(fg=GREEN)
-        self.var_teste.set("Chave salva com segurança no Gerenciador de Credenciais do Windows.")
+        self.var_teste.set(f"Chave salva com segurança no {sistema.COFRE}.")
 
     def _apagar_chave_clicado(self):
-        credenciais.apagar_chave(credenciais.ALVO_PADRAO)
-        credenciais.apagar_chave(credenciais.ALVO_LEGADO)
-        self._atualizar_badge_chave()
+        try:
+            credenciais.apagar_chave(credenciais.ALVO_PADRAO)
+            credenciais.apagar_chave(credenciais.ALVO_LEGADO)
+        except (OSError, RuntimeError) as err:
+            self.lbl_teste.configure(fg=ERR)
+            self.var_teste.set(str(err))
+            return
         self.motor.forcar_atualizacao()
         self.lbl_teste.configure(fg=MUTED)
-        self.var_teste.set("Chave removida do Windows.")
+        self.var_teste.set(f"Chave removida do {sistema.COFRE}.")
 
     def _atualizar_badge_chave(self):
-        st = credenciais.estado_chave()
-        if st["origem"] == "env":
+        # vem do motor: esta função roda a cada segundo, e no Mac e no Linux ler o cofre poderia travar a janela
+        st = self.motor.estado_snapshot()
+        if st["chave_origem"] == "env":
             self.lbl_chave.configure(fg=GREEN)
             self.var_chave_badge.set("Chave ativa via SMALLTV_CHAVE")
-        elif st["configurada"]:
+        elif st["chave_ok"]:
             self.lbl_chave.configure(fg=GREEN)
-            self.var_chave_badge.set("Chave salva no Windows")
+            self.var_chave_badge.set(f"Chave salva no {sistema.NOME}")
+        elif st["chave_origem"] == "erro":
+            self.lbl_chave.configure(fg=ERR)
+            self.var_chave_badge.set(f"Não consegui ler o {sistema.COFRE}")
         else:
             self.lbl_chave.configure(fg=WARN)
             self.var_chave_badge.set("Chave não configurada")
@@ -361,12 +437,11 @@ class JanelaCompanheiro:
     def _testar_clicado(self):
         ip = self.var_ip.get().strip()
         chave_dig = self.var_chave.get().strip()
-        chave_atual = chave_dig or (credenciais.ler_chave()[0] or "")
         self.lbl_teste.configure(fg=MUTED)
         self.var_teste.set("Testando conexão com o relógio...")
 
         def _worker():
-            res = motor.testar_conexao(ip, chave_atual or None)
+            res = motor.testar_conexao(ip, chave_dig or credenciais.ler_chave()[0])
             def _aplicar():
                 if not self._fechado:
                     self.lbl_teste.configure(fg=GREEN if res.get("chave_ok") else (WARN if res.get("ok") else ERR))
@@ -485,7 +560,7 @@ class JanelaCompanheiro:
             self.var_musica_status.set(f"{rot}: {mus['titulo']}{art}")
         else:
             self.lbl_musica.configure(fg=MUTED)
-            self.var_musica_status.set("Aguardando player tocando no Windows...")
+            self.var_musica_status.set(f"Aguardando player tocando no {sistema.NOME}...")
 
         ia = snap.get("ia") or {}
         self.var_claude.set(ia.get("claude", "--") if ia.get("ativa") else "Pausada")
@@ -508,7 +583,10 @@ class JanelaCompanheiro:
         self.atualizar_status()
 
     def esconder(self):
-        self.root.withdraw()
+        if sistema.WINDOWS:
+            self.root.withdraw()
+        else:
+            self.root.iconify()  # sem ícone na bandeja, uma janela escondida não teria como voltar
 
     def sair(self):
         if self._fechado:

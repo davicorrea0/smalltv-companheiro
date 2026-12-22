@@ -3,6 +3,7 @@ import http.client
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import socket
 import sys
@@ -11,10 +12,11 @@ import threading
 import time
 
 try:
-    from . import config_comp, credenciais
+    from . import config_comp, credenciais, sistema
 except ImportError:
     import config_comp
     import credenciais
+    import sistema
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 MINIAPPS_DIR = os.path.dirname(AQUI)
@@ -161,6 +163,8 @@ def testar_conexao(host, chave=None, timeout=4):
 
 
 def _caminho_cmd(caminho):
+    if not sistema.WINDOWS:
+        return shlex.quote(str(caminho))  # o statusLine passa pelo shell
     p = str(caminho).replace("\\", "/")
     return f'"{p}"' if " " in p else p
 
@@ -370,17 +374,24 @@ def _resumo_ia(v, prefixo):
     return "--"
 
 
+def musica_disponivel():
+    return sistema.WINDOWS
+
+
 class MotorCompanheiro:
     """Coordena os loops independentes de Musica e Uso de IA em threads daemon."""
 
     def __init__(self, cfg=None, ao_mudar=None, leitor_factory=None, chave_fn=None, agora=time.time, dormir=time.sleep):
         self._musica_mod, self._tokensmall_mod = carregar_modulos()
-        self._cfg = dict(cfg) if cfg is not None else config_comp.carregar_config()
+        self.tem_musica = leitor_factory is not None or musica_disponivel()
+        self._cfg = self._sem_musica_se_nao_ha(dict(cfg) if cfg is not None else config_comp.carregar_config())
         self._ao_mudar = ao_mudar
         self._leitor_factory = leitor_factory or (
             lambda app, ign: self._musica_mod.LeitorWindows(app, ign)
         )
         self._chave_fn = chave_fn or (lambda: credenciais.ler_chave())
+        # No Mac e no Linux ler o cofre pode demorar ou abrir uma janela do sistema: só as threads do motor leem.
+        self._chave_imediata = chave_fn is not None or sistema.WINDOWS
         self._agora = agora
         self._dormir = dormir
 
@@ -422,11 +433,16 @@ class MotorCompanheiro:
         }
         self._atualizar_chave_snapshot()
 
+    def _sem_musica_se_nao_ha(self, cfg):
+        return cfg if self.tem_musica else dict(cfg, musica_ativa=False)
+
     def definir_callback(self, fn):
         with self._lock:
             self._ao_mudar = fn
 
     def _atualizar_chave_snapshot(self):
+        if not self._chave_imediata:
+            return
         chave, origem = self._chave_fn()
         with self._lock:
             self._snap["chave_ok"] = bool(chave)
@@ -468,7 +484,7 @@ class MotorCompanheiro:
             self._snap["resumo"] = f"IA C:{ia['claude']} X:{ia['codex']} A:{ia['antigravity']}"[:60]
             return
         self._snap["icone_estado"] = "OK_MUSICA"
-        self._snap["resumo"] = "Aguardando música no Windows"
+        self._snap["resumo"] = f"Aguardando música no {sistema.NOME}"
 
     def _notificar(self):
         with self._lock:
@@ -494,7 +510,7 @@ class MotorCompanheiro:
             }
 
     def atualizar_config(self, nova_cfg, reiniciar_capa=False):
-        limpa = config_comp._normalizar_config(nova_cfg)
+        limpa = self._sem_musica_se_nao_ha(config_comp._normalizar_config(nova_cfg))
         with self._lock:
             ant = self._cfg
             mudou_estilo = (
@@ -521,6 +537,7 @@ class MotorCompanheiro:
         return limpa
 
     def forcar_atualizacao(self):
+        credenciais.esquecer_cache()
         with self._lock:
             self._forcar_capa = True
             self._forcar_ia = True
@@ -537,9 +554,9 @@ class MotorCompanheiro:
         self._parar.clear()
         t_m = threading.Thread(target=self._loop_musica, name="smalltv-musica", daemon=True)
         t_i = threading.Thread(target=self._loop_ia, name="smalltv-ia", daemon=True)
-        self._threads = [t_m, t_i]
-        t_m.start()
-        t_i.start()
+        self._threads = [t_m, t_i] if self.tem_musica else [t_i]
+        for t in self._threads:
+            t.start()
 
     def parar(self, timeout=3):
         self._parar.set()
@@ -675,7 +692,7 @@ class MotorCompanheiro:
                     with self._lock:
                         # a espera do leitor não pode esconder a falha que a causou
                         if not (isinstance(err, em_espera) and self._snap["musica"]["erro"]):
-                            self._snap["musica"]["erro"] = f"leitura Windows: {type(err).__name__}: {err}"[:200]
+                            self._snap["musica"]["erro"] = f"leitura {sistema.NOME}: {type(err).__name__}: {err}"[:200]
                     self._notificar()
                 with self._lock:
                     intervalo = float(self._cfg.get("musica_intervalo", 1.0))

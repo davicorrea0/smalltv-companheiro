@@ -15,7 +15,7 @@ Aplicativo leve para Windows que junta o player de **Música (`musica`)** e o us
    - No painel do relógio, entre em **Miniapps → Home Assistant → Criar chave**, copie a chave de 32 caracteres e clique em **Salvar chave**.
    - Clique em **Testar conexão** para confirmar relógio e chave.
    - Escolha o estilo da tela de música (**Música Vidro**, **Música** ou **Música Miniplayer**) e, se quiser, filtre para **Somente Spotify**.
-   - Na parte de **Uso de IA**, clique em **Configurar hooks** para habilitar o `statusLine` do Claude CLI e do Antigravity CLI. Antes de mudar qualquer coisa, a janela mostra o `statusLine` que você já tem e pede confirmação; uma cópia de cada arquivo fica guardada (`.bak-tokensmall`) e **Restaurar hooks** volta para ela.
+   - Na parte de **Uso de IA**, clique em **Configurar hooks** para habilitar o `statusLine` do Claude CLI e do Antigravity CLI. Antes de mudar qualquer coisa, a janela mostra o `statusLine` que você já tem e pede confirmação; uma cópia de cada arquivo fica guardada (`.bak-tokensmall`) e **Restaurar hooks** devolve só o `statusLine` ao que era; as outras configurações ficam como estão.
 4. Ao fechar no **X**, o app continua rodando silencioso na **bandeja do Windows** (ao lado do relógio do sistema). Clique com o botão direito no ícone do tomate para pausar/retomar Música ou IAs, trocar o estilo de capa, atualizar na hora ou abrir a janela de novo.
 
 ### Opção B: pasta com o executável (sem precisar de Python)

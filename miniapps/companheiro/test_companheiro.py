@@ -329,6 +329,203 @@ class TestMotorEIntegracao(unittest.TestCase):
             self.assertIn("/api/apps/show", caminhos)
 
 
+class _Erro(str):
+    def __new__(cls, texto, definitiva=False, codigo=0, capa=False):
+        obj = super().__new__(cls, texto)
+        obj.definitiva, obj.codigo, obj.status, obj.capa = definitiva, codigo, codigo, capa
+        return obj
+
+
+class _LeitorParado:
+    filtro_app = ""
+    ignorar_app = ""
+
+    def ler(self, com_capa=False):
+        return {"estado": "", "thumb_bytes": None}
+
+    def ler_rapido(self, faixa_sincronizada=""):
+        return self.ler()
+
+    def close(self):
+        pass
+
+
+class TestCorrecoesDaRevisao(unittest.TestCase):
+    CMD = "C:/app/tokensmall.py statusline --silencioso"
+
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.td = td.name
+        env = mock.patch.dict(os.environ, {"SMALLTV_COMPANHEIRO_DIR": self.td})
+        env.start()
+        self.addCleanup(env.stop)
+        self.claude = os.path.join(self.td, "claude.json")
+        self.agy = os.path.join(self.td, "agy.json")
+        self.agora = [1_796_000_000]
+
+    def _gravar(self, dados):
+        with open(self.claude, "w", encoding="utf-8") as f:
+            json.dump(dados, f)
+
+    def _ler(self):
+        with open(self.claude, encoding="utf-8") as f:
+            return json.load(f)
+
+    def _configurar(self):
+        motor.configurar_hooks_ia(self.claude, self.agy, comando_statusline=self.CMD, substituir_alheio=True)
+
+    def _motor(self, **cfg):
+        return motor.MotorCompanheiro(
+            cfg=dict(config_comp.CONFIG_PADRAO, relogio="192.168.0.10", **cfg),
+            leitor_factory=lambda app, ign: _LeitorParado(),
+            chave_fn=lambda: (CHAVE_FALSA_LOWER, "windows"),
+            agora=lambda: self.agora[0],
+        )
+
+    @staticmethod
+    def _estado_musica(**extra):
+        return dict({"faixa": None, "tem_capa": False, "capa_hash": None, "ultimo": None, "mostrou": False,
+                     "proxima_tentativa": 0}, **extra)
+
+    def test_item1_restaurar_so_mexe_no_statusline(self):
+        self._gravar({"statusLine": {"command": "meu.sh"}})
+        self._configurar()
+        dados = self._ler()
+        dados["permissions"] = {"deny": ["Read(x)"]}
+        self._gravar(dados)
+        motor.restaurar_hooks_ia(self.claude, self.agy)
+        self.assertEqual(self._ler(), {"statusLine": {"command": "meu.sh"}, "permissions": {"deny": ["Read(x)"]}})
+        self._configurar()
+        with open(self.claude, "w", encoding="utf-8") as f:
+            f.write("{quebrado")
+        with self.assertRaises(ValueError):
+            motor.restaurar_hooks_ia(self.claude, self.agy)
+        with open(self.claude, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "{quebrado")
+        self.assertTrue(os.path.isfile(self.claude + motor.SUFIXO_BACKUP))
+
+    def test_item2_erro_continua_na_tela_durante_a_espera(self):
+        eng = self._motor()
+        for capa, chave_espera in ((False, "proxima_tentativa"), (True, "capa_proxima")):
+            estado = self._estado_musica()
+            respostas = [_Erro("chave recusada (401)", True, 401, capa)]
+
+            def passo(leitor, host, chave, est, agora, **kw):
+                if not respostas:
+                    return None, False
+                est[chave_espera] = agora + 600
+                return respostas.pop(), False
+
+            with mock.patch.object(eng._musica_mod, "sincronizar_passo", passo):
+                lref = [None]
+                eng.executar_passo_musica(lref, estado)
+                self.agora[0] += 1
+                eng.executar_passo_musica(lref, estado)
+                self.assertEqual(eng.estado_snapshot()["musica"]["erro"], "chave recusada (401)")
+                self.agora[0] += 600
+                eng.executar_passo_musica(lref, estado)
+                self.assertEqual(eng.estado_snapshot()["musica"]["erro"], "")
+
+    def test_item3_relogio_de_18_campos_recebe_os_basicos(self):
+        eng = self._motor()
+        ts = eng._tokensmall_mod
+        enviados = []
+
+        def enviar(host, corpo, chave, timeout=5):
+            campos = json.loads(corpo)["values"]
+            enviados.append(len(campos))
+            return _Erro("recusado (400): cheio", False, 400) if len(campos) > 6 else None
+
+        fim = self.agora[0] + 3600
+        lido = {"claude": {"5": (25.0, fim)}, "codex": {}, "antigravity": {"5": (40.0, fim)}}
+        estado = {"ultimo": None, "ultimo_envio": 0, "proxima_tentativa": 0, "enviou_antigravity": False}
+        with mock.patch.object(ts, "coletar", return_value=lido), mock.patch.object(ts, "enviar", enviar):
+            eng.executar_passo_ia(estado)
+            self.assertEqual(enviados, [10, 6])
+            self.assertEqual(eng.estado_snapshot()["ia"]["erro"], "")
+            self.agora[0] += 400
+            eng.executar_passo_ia(estado)
+        self.assertEqual(enviados, [10, 6, 6])
+
+    def test_item5_statusline_alheio_novo_renova_o_backup(self):
+        self._gravar({"statusLine": {"command": "antigo.sh"}})
+        self._configurar()
+        self._gravar({"statusLine": {"command": "novo.sh"}})
+        self._configurar()
+        motor.restaurar_hooks_ia(self.claude, self.agy)
+        self.assertEqual(self._ler()["statusLine"]["command"], "novo.sh")
+
+    def test_item6_sem_nada_tocando_limpa_capa_e_titulo(self):
+        for gatilho in ("atualizar", "filtro"):
+            eng = self._motor()
+            m = eng._musica_mod
+            limpou, dados = [], []
+            ultimo = {"mu_st": "PLAY", "mu_tit": "A", "mu_art": "", "mu_pos": 1, "mu_dur": 100, "t": self.agora[0]}
+            estado = self._estado_musica()
+            lref = [None]
+            with mock.patch.object(m, "limpar_capa", lambda *a, **k: limpou.append(1)), \
+                 mock.patch.object(m, "enviar_dados", lambda h, corpo, c, **k: dados.append(json.loads(corpo))), \
+                 mock.patch.object(m, "ler_tempo_ligado", lambda *a, **k: None, create=True):
+                eng.executar_passo_musica(lref, estado)
+                estado.update(faixa="spotify.exe|A|", tem_capa=True, capa_hash="h", ultimo=ultimo)
+                limpou.clear()
+                dados.clear()
+                if gatilho == "atualizar":
+                    eng.forcar_atualizacao()
+                else:
+                    eng.atualizar_config(dict(eng._cfg, musica_app="vlc"))
+                eng.executar_passo_musica(lref, estado)
+            self.assertEqual(len(limpou), 1, gatilho)
+            self.assertEqual([d["values"]["mu_st"] for d in dados], [""], gatilho)
+
+    def test_item7_atualizar_e_trocar_ip_zeram_a_espera_da_capa(self):
+        eng = self._motor()
+        estado = self._estado_musica()
+        lref = [None]
+        with mock.patch.object(eng._musica_mod, "sincronizar_passo", return_value=(None, False)):
+            eng.executar_passo_musica(lref, estado)
+            velho = dict(tem_capa=True, capa_proxima=self.agora[0] + 600, capa_falhas=3, boot=1, boot_checado=2,
+                         boot_legivel=True)
+            estado.update(velho)
+            eng.forcar_atualizacao()
+            eng.executar_passo_musica(lref, estado)
+            self.assertEqual((estado["capa_proxima"], estado["capa_falhas"], estado["tem_capa"]), (0, 0, True))
+            estado.update(velho)
+            eng.atualizar_config(dict(eng._cfg, relogio="192.168.0.11"))
+            eng.executar_passo_musica(lref, estado)
+        self.assertEqual(
+            [estado[k] for k in ("tem_capa", "capa_proxima", "capa_falhas", "boot", "boot_checado", "boot_legivel")],
+            [False, 0, 0, None, None, None],
+        )
+
+    @unittest.skipUnless(os.name == "nt", "aviso só no Windows")
+    def test_item8_segunda_instancia_avisa(self):
+        import companheiro
+        with mock.patch.object(companheiro, "_adquirir_mutex", return_value=False), \
+             mock.patch.object(companheiro.ctypes, "WinDLL") as dll:
+            self.assertEqual(companheiro._executar_app(minimizado=True), 0)
+            dll.return_value.MessageBoxW.assert_not_called()
+            self.assertEqual(companheiro._executar_app(), 0)
+            dll.return_value.MessageBoxW.assert_called_once()
+
+    def test_item9_espera_do_leitor_nao_esconde_a_causa(self):
+        eng = self._motor()
+
+        class _EmEspera(RuntimeError):
+            pass
+
+        erros = [RuntimeError("GSMTC negou o acesso"), _EmEspera("em espera")]
+        eng.executar_passo_musica = mock.Mock(side_effect=erros)
+        eng._acordar_musica = mock.Mock()
+        eng._acordar_musica.wait.side_effect = (
+            lambda timeout: eng._parar.set() if eng.executar_passo_musica.call_count == 2 else None)
+
+        with mock.patch.object(eng._musica_mod, "LeitorEmEspera", _EmEspera, create=True):
+            eng._loop_musica()
+        self.assertIn("GSMTC negou o acesso", eng.estado_snapshot()["musica"]["erro"])
+
+
 class TestBandejaUIEPrivacidade(unittest.TestCase):
     def test_icone_dib_ico_e_hicon(self):
         dib = bandeja.montar_dib_icone("OK_MUSICA")

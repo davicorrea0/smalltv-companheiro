@@ -47,6 +47,18 @@ def _liberar_mutex(handle):
         k32.CloseHandle(handle)
 
 
+def _avisar_ja_aberto():
+    if os.name != "nt":
+        return
+    ctypes.WinDLL("user32").MessageBoxW(
+        None,
+        "O SmallTV Companheiro já está aberto.\nProcure o ícone do tomate na bandeja, perto do relógio do Windows.\n"
+        "Se o ícone não aparecer, encerre o programa pelo Gerenciador de Tarefas e abra de novo.",
+        "SmallTV Companheiro",
+        0x40 | 0x10000,  # ícone de informação, à frente das outras janelas
+    )
+
+
 def _executar_ver():
     m = motor.MotorCompanheiro()
     snap = m.estado_snapshot()
@@ -83,6 +95,8 @@ def _executar_statusline(silencioso=False):
 def _executar_app(minimizado=False):
     mutex = _adquirir_mutex()
     if mutex is False:
+        if not minimizado:  # no início junto com o Windows ninguém pediu a janela
+            _avisar_ja_aberto()
         return 0
 
     import janela  # lazy import para permitir CLI sem Tk

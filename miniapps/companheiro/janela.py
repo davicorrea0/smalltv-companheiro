@@ -396,9 +396,9 @@ class JanelaCompanheiro:
             alheio = alheio or e["alheio"]
         aviso = (
             "\n\nATENÇÃO: já existe um statusLine que não é do SmallTV. Ele será substituído; "
-            "o arquivo original fica guardado (.bak-tokensmall) e o botão Restaurar volta para ele."
+            "o arquivo original fica guardado (.bak-tokensmall) e o botão Restaurar traz o statusLine de volta."
             if alheio else
-            "\n\nUma cópia de cada arquivo fica guardada (.bak-tokensmall); o botão Restaurar volta para ela."
+            "\n\nUma cópia de cada arquivo fica guardada (.bak-tokensmall); o botão Restaurar usa essa cópia para desfazer o statusLine."
         )
         if not messagebox.askyesno(
             "Configurar hooks de IA",
@@ -423,7 +423,8 @@ class JanelaCompanheiro:
     def _restaurar_hooks_clicado(self):
         if not messagebox.askyesno(
             "Restaurar hooks de IA",
-            "Voltar o settings.json do Claude CLI e do Antigravity CLI para como estavam antes do SmallTV?",
+            "Voltar o statusLine do Claude CLI e do Antigravity CLI ao que era antes do SmallTV? "
+            "As outras configurações ficam como estão.",
             parent=self.root,
         ):
             return

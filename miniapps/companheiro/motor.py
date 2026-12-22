@@ -207,10 +207,30 @@ def _atualizar_json_com_backup(caminho, transformar):
         backup = caminho + SUFIXO_BACKUP
         sl = dados.get("statusLine")
         ja_nosso = _eh_nosso(str((sl.get("command") if isinstance(sl, dict) else sl) or ""))
-        if not os.path.exists(backup) and not ja_nosso:
+        # um statusLine alheio e novo renova o backup: é ele que o Restaurar tem de trazer de volta
+        if not ja_nosso and (sl or not os.path.exists(backup)):
             shutil.copy2(caminho, backup)
     transformar(dados)
-    pasta = os.path.dirname(caminho)
+    _gravar_json(caminho, dados)
+    return existia
+
+
+def _ler_json_objeto(caminho):
+    """Objeto JSON do arquivo ({} se vazio). ValueError se não der para ler."""
+    try:
+        with open(caminho, "r", encoding="utf-8") as f:
+            bruto = f.read().strip()
+        dados = json.loads(bruto) if bruto else {}
+    except (OSError, ValueError):
+        dados = None
+    if not isinstance(dados, dict):
+        raise ValueError(f"não consegui ler {caminho}; nada foi alterado")
+    return dados
+
+
+def _gravar_json(caminho, dados):
+    """Temporário na mesma pasta e os.replace: o arquivo nunca fica pela metade."""
+    pasta = os.path.dirname(os.path.abspath(caminho))
     fd, tmp = tempfile.mkstemp(dir=pasta, prefix=".settings-", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -223,7 +243,6 @@ def _atualizar_json_com_backup(caminho, transformar):
         except OSError:
             pass
         raise
-    return existia
 
 
 SUFIXO_BACKUP = ".bak-tokensmall"
@@ -275,25 +294,39 @@ def estado_hooks_ia(claude_settings=None, agy_settings=None):
 
 
 def restaurar_hooks_ia(claude_settings=None, agy_settings=None):
-    """Volta cada settings.json ao backup .bak-tokensmall (feito antes da primeira configuracao)."""
-    restaurados = []
+    """Devolve só o statusLine ao que era no backup .bak-tokensmall; as outras chaves ficam como estão hoje.
+
+    Não mexe num statusLine que não é nosso. Se algum arquivo não abrir, levanta ValueError antes de gravar."""
+    planos = []
     for cam in _caminhos_settings(claude_settings, agy_settings):
         bak = cam + SUFIXO_BACKUP
-        if os.path.isfile(bak):
-            os.replace(bak, cam)
-            restaurados.append(cam)
+        tem_bak = os.path.isfile(bak)
+        if not os.path.isfile(cam):
+            if tem_bak:
+                planos.append((cam, bak, None))
             continue
-        # Sem backup: o arquivo nao existia antes; tira so o statusLine que e nosso.
-        atual = _statusline_atual(cam)
-        if atual and _eh_nosso(atual):
-            with open(cam, "r", encoding="utf-8") as f:
-                dados = json.load(f)
-            dados.pop("statusLine", None)
-            with open(cam, "w", encoding="utf-8") as f:
-                json.dump(dados, f, indent=2, ensure_ascii=False)
-                f.write("\n")
-            restaurados.append(cam)
-    return restaurados
+        dados = _ler_json_objeto(cam)
+        sl = dados.get("statusLine")
+        atual = str((sl.get("command") if isinstance(sl, dict) else sl) or "")
+        if atual and not _eh_nosso(atual):
+            continue
+        antes = _ler_json_objeto(bak) if tem_bak else {}
+        if "statusLine" in antes:
+            dados["statusLine"] = antes["statusLine"]
+        elif atual:
+            del dados["statusLine"]
+        elif not tem_bak:
+            continue
+        planos.append((cam, bak if tem_bak else None, dados))
+
+    for cam, bak, dados in planos:
+        if dados is None:
+            os.replace(bak, cam)
+            continue
+        _gravar_json(cam, dados)
+        if bak:
+            os.remove(bak)
+    return [cam for cam, _, _ in planos]
 
 
 def configurar_hooks_ia(claude_settings=None, agy_settings=None, comando_statusline=None, substituir_alheio=False):
@@ -554,11 +587,21 @@ class MotorCompanheiro:
             return
 
         if reset_capa:
-            estado_sync["faixa"] = None
+            # object() difere até de "nada tocando" (None): a capa velha é limpa. t=0 reenvia os dados sem esquecer
+            # o título que está no relógio, para ele também ser limpo se nada estiver tocando.
+            estado_sync["faixa"] = object()
             estado_sync["capa_hash"] = None
-            estado_sync["ultimo"] = None
+            ultimo = estado_sync.get("ultimo")
+            estado_sync["ultimo"] = dict(ultimo, t=0) if ultimo else None
             estado_sync["mostrou"] = False
             estado_sync["proxima_tentativa"] = 0
+            estado_sync["capa_proxima"] = 0
+            estado_sync["capa_falhas"] = 0
+
+        if estado_sync.get("alvo") not in (None, host):
+            # outro relógio: nada do que se sabia da capa e do boot do anterior vale
+            estado_sync.update(tem_capa=False, boot=None, boot_checado=None, boot_legivel=None)
+        estado_sync["alvo"] = host
 
         if leitor_ref[0] is None:
             leitor_ref[0] = self._leitor_factory(cfg["musica_app"], cfg["musica_ignorar"])
@@ -573,9 +616,8 @@ class MotorCompanheiro:
             if getattr(leitor, "filtro_app", "") != inc_norm or getattr(leitor, "ignorar_app", "") != ign_norm:
                 leitor.filtro_app = inc_norm
                 leitor.ignorar_app = ign_norm
-                estado_sync["faixa"] = None
+                estado_sync["faixa"] = object()
                 estado_sync["capa_hash"] = None
-                estado_sync["ultimo"] = None
 
         agora = self._agora()
         erro, enviou = self._musica_mod.sincronizar_passo(
@@ -591,11 +633,21 @@ class MotorCompanheiro:
             pacote=cfg["musica_pacote"],
         )
         ult = estado_sync.get("ultimo") or {}
+        # durante a espera o passo volta sem erro: o motivo continua na tela
+        if erro:
+            estado_sync["erro_capa" if getattr(erro, "capa", False) else "erro_dados"] = str(erro)
+            texto_erro = str(erro)
+        elif agora < estado_sync.get("proxima_tentativa", 0):
+            texto_erro = estado_sync.get("erro_dados", "")
+        elif agora < estado_sync.get("capa_proxima", 0):
+            texto_erro = estado_sync.get("erro_capa", "")
+        else:
+            texto_erro = ""
         with self._lock:
             self._snap["musica"]["estado"] = str(ult.get("mu_st") or ("ERRO" if erro else ""))
             self._snap["musica"]["titulo"] = str(ult.get("mu_tit") or "")
             self._snap["musica"]["artista"] = str(ult.get("mu_art") or "")
-            self._snap["musica"]["erro"] = str(erro) if erro else ""
+            self._snap["musica"]["erro"] = texto_erro
             if enviou and not erro:
                 self._snap["musica"]["ultimo_envio"] = agora
         if enviou and not erro:
@@ -619,8 +671,11 @@ class MotorCompanheiro:
                 try:
                     self.executar_passo_musica(leitor_ref, estado_sync)
                 except Exception as err:
+                    em_espera = getattr(self._musica_mod, "LeitorEmEspera", ())
                     with self._lock:
-                        self._snap["musica"]["erro"] = f"leitura Windows: {type(err).__name__}"
+                        # a espera do leitor não pode esconder a falha que a causou
+                        if not (isinstance(err, em_espera) and self._snap["musica"]["erro"]):
+                            self._snap["musica"]["erro"] = f"leitura Windows: {type(err).__name__}: {err}"[:200]
                     self._notificar()
                 with self._lock:
                     intervalo = float(self._cfg.get("musica_intervalo", 1.0))
@@ -654,6 +709,7 @@ class MotorCompanheiro:
         if forcar:
             estado_ia["proxima_tentativa"] = 0
             estado_ia["ultimo"] = None
+            estado_ia["reduzido_ate"] = 0
 
         instante_atual = int(self._agora())
         bruto = self._tokensmall_mod.valores(self._tokensmall_mod.coletar(instante_atual), instante_atual)
@@ -681,11 +737,21 @@ class MotorCompanheiro:
             return
 
         ttl = self._tokensmall_mod.TTL_PADRAO
+        so_basicos = getattr(self._tokensmall_mod, "so_basicos", None)
+        if so_basicos and instante_atual < estado_ia.get("reduzido_ate", 0):
+            v = so_basicos(v)
         if v and instante_atual >= estado_ia["proxima_tentativa"] and (
             v != estado_ia["ultimo"] or instante_atual - estado_ia["ultimo_envio"] >= ttl // 3
         ):
             corpo = self._tokensmall_mod.montar(v, ttl)
             erro = self._tokensmall_mod.enviar(host, corpo, chave)
+            recusa_tamanho = getattr(self._tokensmall_mod, "RECUSA_POR_TAMANHO", ())
+            if (erro and so_basicos and getattr(erro, "codigo", 0) in recusa_tamanho
+                    and len(so_basicos(v)) < len(v)):
+                # relógio de 18 campos (1.26.x): manda só os básicos e tenta o completo de novo mais tarde
+                estado_ia["reduzido_ate"] = instante_atual + getattr(self._tokensmall_mod, "REVER_COMPLETO", 1800)
+                v = so_basicos(v)
+                erro = self._tokensmall_mod.enviar(host, self._tokensmall_mod.montar(v, ttl), chave)
             if erro:
                 if getattr(erro, "definitiva", False):
                     estado_ia["proxima_tentativa"] = instante_atual + self._tokensmall_mod.ESPERA_RECUSA

@@ -3,6 +3,7 @@ import http.client
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -375,6 +376,37 @@ def _resumo_ia(v, prefixo):
     return "--"
 
 
+def _janelas_ia(v, prefixo):
+    """{"5": (42, "2h13"), "7": (71, "3d")} para as barras da janela; None quando não há dado nenhum."""
+    achado = {}
+    if v.get(f"tk_{prefixo}5", "").isdigit():
+        volta = v.get(f"tk_{prefixo}5r", "")
+        achado["5"] = (int(v[f"tk_{prefixo}5"]), "" if volta == "--" else volta)
+    semana = re.match(r"(\d+)%\s*(.*)", v.get(f"tk_{prefixo}7", ""))
+    if semana:
+        achado["7"] = (int(semana[1]), semana[2])
+    return achado or None
+
+
+class _GuardaCapa:
+    """Repassa tudo ao leitor e entrega cada capa lida, com a leitura dela, para a janela mostrar a mesma do relógio."""
+
+    def __init__(self, leitor, ao_ler_capa):
+        self._leitor, self._ao_ler_capa = leitor, ao_ler_capa
+
+    def __getattr__(self, nome):  # ler_rapido só existe em alguns leitores, e musica.py pergunta por ele
+        valor = getattr(self._leitor, nome)
+        if nome not in ("ler", "ler_rapido"):
+            return valor
+
+        def ler(*args, **kw):
+            lido = valor(*args, **kw)
+            if lido.get("thumb_bytes"):
+                self._ao_ler_capa(lido)
+            return lido
+        return ler
+
+
 def musica_disponivel():
     return sistema.WINDOWS or leitores.disponivel()
 
@@ -405,6 +437,7 @@ class MotorCompanheiro:
         self._threads = []
 
         self._pillow = PIL_DISPONIVEL
+        self._capa_lida = (None, None)  # ((título, artista), bytes)
         self._snap = {
             "relogio": self._cfg.get("relogio", "smalltv.local"),
             "chave_ok": False,
@@ -421,6 +454,10 @@ class MotorCompanheiro:
                 "pacote": self._cfg.get("musica_pacote", "musica-vidro"),
                 "estilo": self._cfg.get("musica_estilo", "vidro"),
                 "erro": "",
+                "pos": 0,
+                "dur": 0,
+                "lido_em": 0.0,
+                "capa": None,
                 "ultimo_envio": 0.0,
             },
             "ia": {
@@ -428,6 +465,7 @@ class MotorCompanheiro:
                 "claude": "--",
                 "codex": "--",
                 "antigravity": "--",
+                "janelas": {},
                 "erro": "",
                 "ultimo_envio": 0.0,
             },
@@ -638,8 +676,13 @@ class MotorCompanheiro:
                 estado_sync["capa_hash"] = None
 
         agora = self._agora()
+
+        def _ao_ler_capa(lido):
+            _, lidos, _ = self._musica_mod.montar_payload(lido)
+            self._capa_lida = ((lidos["mu_tit"], lidos["mu_art"]), lido["thumb_bytes"])
+
         erro, enviou = self._musica_mod.sincronizar_passo(
-            leitor_ref[0],
+            _GuardaCapa(leitor_ref[0], _ao_ler_capa),
             host,
             chave,
             estado_sync,
@@ -663,6 +706,10 @@ class MotorCompanheiro:
             texto_erro = ""
         with self._lock:
             self._snap["musica"]["estado"] = str(ult.get("mu_st") or ("ERRO" if erro else ""))
+            # o envio pode falhar depois de a capa ser lida: ela só aparece junto da própria faixa
+            de_quem, capa = self._capa_lida
+            self._snap["musica"]["capa"] = capa if de_quem == (ult.get("mu_tit"), ult.get("mu_art")) else None
+            self._snap["musica"].update(pos=ult.get("mu_pos") or 0, dur=ult.get("mu_dur") or 0, lido_em=ult.get("t") or 0)
             self._snap["musica"]["titulo"] = str(ult.get("mu_tit") or "")
             self._snap["musica"]["artista"] = str(ult.get("mu_art") or "")
             self._snap["musica"]["erro"] = texto_erro
@@ -738,6 +785,7 @@ class MotorCompanheiro:
         v = self._tokensmall_mod.completar(bruto, incluir_antigravity=estado_ia.get("enviou_antigravity", False))
 
         with self._lock:
+            self._snap["ia"]["janelas"] = {n: _janelas_ia(v or {}, p) for n, p in (("claude", "c"), ("codex", "x"), ("antigravity", "a"))}
             self._snap["ia"]["claude"] = _resumo_ia(v, "c") if v else "--"
             self._snap["ia"]["codex"] = _resumo_ia(v, "x") if v else "--"
             self._snap["ia"]["antigravity"] = _resumo_ia(v, "a") if (v and "tk_a5" in v) else "--"

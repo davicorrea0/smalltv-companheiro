@@ -181,8 +181,9 @@ def principal(argv=None):
         bandeja.salvar_ico(dest, "OK_MUSICA")
         return 0
 
-    p = argparse.ArgumentParser(description="SmallTV Companheiro (Musica e Uso de IAs)")
-    p.add_argument("--minimizado", action="store_true", help="inicia oculto na bandeja se a chave ja estiver salva")
+    p = argparse.ArgumentParser(description="SmallTV Companheiro (Música e Uso de IAs)")
+    p.add_argument("--minimizado", action="store_true", help="inicia oculto na bandeja se a chave já estiver salva")
+    p.add_argument("--version", action="version", version="SmallTV Companheiro " + config_comp.VERSAO)
     args = p.parse_args(lista)
     return _executar_app(minimizado=args.minimizado)
 

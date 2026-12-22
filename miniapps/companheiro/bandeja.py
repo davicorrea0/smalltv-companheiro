@@ -338,7 +338,7 @@ class BandejaCompanheiro:
                 hmenu,
                 MF_STRING | (MF_CHECKED if mus_on else MF_UNCHECKED),
                 ID_MUSICA_TOGGLE,
-                "Musica (Spotify / Windows)",
+                "Música (Spotify / Windows)",
             )
             for cmd_id, pkg_id, rotulo, _ in (
                 (ID_PKG_VIDRO, config_comp.PACOTES_MUSICA[0][0], "  Estilo: " + config_comp.PACOTES_MUSICA[0][1], 0),
@@ -355,7 +355,7 @@ class BandejaCompanheiro:
             )
             _U32.AppendMenuW(hmenu, MF_SEPARATOR, 0, None)
             _U32.AppendMenuW(hmenu, MF_STRING, ID_ATUALIZAR, "Atualizar agora")
-            _U32.AppendMenuW(hmenu, MF_STRING, ID_PAINEL, "Abrir painel do relogio")
+            _U32.AppendMenuW(hmenu, MF_STRING, ID_PAINEL, "Abrir painel do relógio")
             _U32.AppendMenuW(hmenu, MF_SEPARATOR, 0, None)
             _U32.AppendMenuW(hmenu, MF_STRING, ID_SAIR, "Sair")
 

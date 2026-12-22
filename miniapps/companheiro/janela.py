@@ -47,7 +47,7 @@ class JanelaCompanheiro:
         self._sincronizando_ui = False
 
         self.root = tk.Tk()
-        self.root.title("SmallTV Companheiro")
+        self.root.title("SmallTV Companheiro " + config_comp.VERSAO)
         self.root.configure(bg=BG)
         self.root.geometry("560x640")
         self.root.minsize(520, 600)
@@ -72,7 +72,7 @@ class JanelaCompanheiro:
         self.var_claude = tk.StringVar(value="--")
         self.var_codex = tk.StringVar(value="--")
         self.var_agy = tk.StringVar(value="--")
-        self.var_ia_msg = tk.StringVar(value="Claude Desktop atualiza em saltos (sem reset); no terminal e em tempo real.")
+        self.var_ia_msg = tk.StringVar(value="Claude Desktop atualiza em saltos (sem reset); no terminal é em tempo real.")
 
         self.var_startup = tk.BooleanVar(value=credenciais.inicializacao_ativa() if os.name == "nt" else False)
 
@@ -101,6 +101,9 @@ class JanelaCompanheiro:
         except tk.TclError:
             pass
         st.configure("TCombobox", fieldbackground=INPUT_BG, background=BTN_BG, foreground=TEXT, arrowcolor=TEXT)
+        # no estado readonly o tema clam troca o fundo por um claro, e o texto claro some
+        st.map("TCombobox", fieldbackground=[("readonly", INPUT_BG)], foreground=[("readonly", TEXT)],
+               selectbackground=[("readonly", INPUT_BG)], selectforeground=[("readonly", TEXT)])
 
     def _card(self, parent, titulo, cor_titulo=TEXT):
         wrap = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
@@ -134,16 +137,16 @@ class JanelaCompanheiro:
         left.pack(side="left", fill="x", expand=True)
         tk.Label(left, text="SmallTV Companheiro", bg=BG, fg=TEXT, font=("Segoe UI", 14, "bold")).pack(anchor="w")
         tk.Label(left, textvariable=self.var_resumo_topo, bg=BG, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w")
-        self._btn(top, "Abrir painel do relogio", self._abrir_painel).pack(side="right", pady=2)
+        self._btn(top, "Abrir painel do relógio", self._abrir_painel).pack(side="right", pady=2)
 
         # Card 1: Relogio e chave
-        c1 = self._card(self.root, "Relogio e chave de escrita")
+        c1 = self._card(self.root, "Relógio e chave de escrita")
         r1 = tk.Frame(c1, bg=CARD)
         r1.pack(fill="x", pady=2)
         tk.Label(r1, text="IP ou .local:", bg=CARD, fg=MUTED, width=13, anchor="w", font=("Segoe UI", 9)).pack(side="left")
         self._entry(r1, self.var_ip, width=22).pack(side="left", ipady=3)
         self._btn(r1, "Salvar IP", self._salvar_ip_clicado).pack(side="left", padx=(6, 0))
-        self._btn(r1, "Testar conexao", self._testar_clicado).pack(side="left", padx=(6, 0))
+        self._btn(r1, "Testar conexão", self._testar_clicado).pack(side="left", padx=(6, 0))
 
         r2 = tk.Frame(c1, bg=CARD)
         r2.pack(fill="x", pady=(6, 2))
@@ -162,21 +165,21 @@ class JanelaCompanheiro:
         self.lbl_teste.pack(fill="x", pady=(4, 0))
 
         # Card 2: Musica
-        c2 = self._card(self.root, "Musica (Spotify e players do Windows)", cor_titulo=GREEN)
+        c2 = self._card(self.root, "Música (Spotify e players do Windows)", cor_titulo=GREEN)
         r_m1 = tk.Frame(c2, bg=CARD)
         r_m1.pack(fill="x", pady=(0, 6))
         tk.Checkbutton(
-            r_m1, text="Ativar sincronizacao de musica", variable=self.var_musica_ativa,
+            r_m1, text="Ativar sincronização de música", variable=self.var_musica_ativa,
             command=self._salvar_preferencias, bg=CARD, fg=TEXT, selectcolor=INPUT_BG,
             activebackground=CARD, activeforeground=TEXT, font=("Segoe UI", 9, "bold"),
         ).pack(side="left")
         tk.Checkbutton(
-            r_m1, text="Mostrar no relogio ao trocar", variable=self.var_mostrar,
+            r_m1, text="Mostrar no relógio ao trocar", variable=self.var_mostrar,
             command=self._salvar_preferencias, bg=CARD, fg=MUTED, selectcolor=INPUT_BG,
             activebackground=CARD, activeforeground=TEXT, font=("Segoe UI", 8),
         ).pack(side="right")
 
-        tk.Label(c2, text="Modelo de tela no relogio:", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w")
+        tk.Label(c2, text="Modelo de tela no relógio:", bg=CARD, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w")
         r_pkg = tk.Frame(c2, bg=CARD)
         r_pkg.pack(fill="x", pady=(2, 6))
         for pkg_id, rotulo, _ in config_comp.PACOTES_MUSICA:
@@ -314,7 +317,7 @@ class JanelaCompanheiro:
         self.cfg["relogio"] = ip
         self._salvar_preferencias()
         self.lbl_teste.configure(fg=GREEN)
-        self.var_teste.set(f"Endereco salvo: {ip}")
+        self.var_teste.set(f"Endereço salvo: {ip}")
 
     def _salvar_chave_clicado(self):
         bruto = self.var_chave.get().strip()
@@ -333,7 +336,7 @@ class JanelaCompanheiro:
         self._salvar_preferencias()
         self.motor.forcar_atualizacao()
         self.lbl_teste.configure(fg=GREEN)
-        self.var_teste.set("Chave salva com seguranca no Gerenciador de Credenciais do Windows.")
+        self.var_teste.set("Chave salva com segurança no Gerenciador de Credenciais do Windows.")
 
     def _apagar_chave_clicado(self):
         credenciais.apagar_chave(credenciais.ALVO_PADRAO)
@@ -353,14 +356,14 @@ class JanelaCompanheiro:
             self.var_chave_badge.set("Chave salva no Windows")
         else:
             self.lbl_chave.configure(fg=WARN)
-            self.var_chave_badge.set("Chave nao configurada")
+            self.var_chave_badge.set("Chave não configurada")
 
     def _testar_clicado(self):
         ip = self.var_ip.get().strip()
         chave_dig = self.var_chave.get().strip()
         chave_atual = chave_dig or (credenciais.ler_chave()[0] or "")
         self.lbl_teste.configure(fg=MUTED)
-        self.var_teste.set("Testando conexao com o relogio...")
+        self.var_teste.set("Testando conexão com o relógio...")
 
         def _worker():
             res = motor.testar_conexao(ip, chave_atual or None)
@@ -379,27 +382,27 @@ class JanelaCompanheiro:
         try:
             est = motor.estado_hooks_ia()
         except Exception as err:
-            messagebox.showerror("Hooks de IA", f"Nao foi possivel ler as configuracoes:\n{err}", parent=self.root)
+            messagebox.showerror("Hooks de IA", f"Não foi possível ler as configurações:\n{err}", parent=self.root)
             return
         linhas = []
         alheio = False
         for nome, rot in (("claude", "Claude CLI"), ("antigravity", "Antigravity CLI")):
             e = est[nome]
             if e["ilegivel"]:
-                messagebox.showerror("Hooks de IA", f"Nao consegui ler {e['arquivo']}. Nada foi alterado.", parent=self.root)
+                messagebox.showerror("Hooks de IA", f"Não consegui ler {e['arquivo']}. Nada foi alterado.", parent=self.root)
                 return
             atual = e["atual"] or "(nenhum)"
             linhas.append(f"{rot}: {e['arquivo']}\n  statusLine atual: {atual}")
             alheio = alheio or e["alheio"]
         aviso = (
-            "\n\nATENCAO: ja existe um statusLine que nao e do SmallTV. Ele sera substituido; "
-            "o arquivo original fica guardado (.bak-tokensmall) e o botao Restaurar volta para ele."
+            "\n\nATENÇÃO: já existe um statusLine que não é do SmallTV. Ele será substituído; "
+            "o arquivo original fica guardado (.bak-tokensmall) e o botão Restaurar volta para ele."
             if alheio else
-            "\n\nUma copia de cada arquivo fica guardada (.bak-tokensmall); o botao Restaurar volta para ela."
+            "\n\nUma cópia de cada arquivo fica guardada (.bak-tokensmall); o botão Restaurar volta para ela."
         )
         if not messagebox.askyesno(
             "Configurar hooks de IA",
-            "O SmallTV vai pôr o proprio statusLine nestes arquivos:\n\n" + "\n\n".join(linhas) + aviso + "\n\nContinuar?",
+            "O SmallTV vai pôr o próprio statusLine nestes arquivos:\n\n" + "\n\n".join(linhas) + aviso + "\n\nContinuar?",
             icon="warning" if alheio else "question",
             parent=self.root,
         ):
@@ -407,7 +410,7 @@ class JanelaCompanheiro:
         try:
             res = motor.configurar_hooks_ia(substituir_alheio=alheio)
         except Exception as err:
-            messagebox.showerror("Hooks de IA", f"Nao foi possivel configurar os hooks:\n{err}", parent=self.root)
+            messagebox.showerror("Hooks de IA", f"Não foi possível configurar os hooks:\n{err}", parent=self.root)
             return
         self.var_ia_msg.set("Hooks de Claude CLI e Antigravity CLI configurados (backup .bak-tokensmall salvo).")
         self.motor.forcar_atualizacao()
@@ -427,7 +430,7 @@ class JanelaCompanheiro:
         try:
             feitos = motor.restaurar_hooks_ia()
         except Exception as err:
-            messagebox.showerror("Hooks de IA", f"Nao foi possivel restaurar:\n{err}", parent=self.root)
+            messagebox.showerror("Hooks de IA", f"Não foi possível restaurar:\n{err}", parent=self.root)
             return
         self.var_ia_msg.set("Hooks restaurados." if feitos else "Nada para restaurar.")
 
@@ -444,7 +447,7 @@ class JanelaCompanheiro:
             self._salvar_preferencias()
         except Exception as err:
             self.var_startup.set(credenciais.inicializacao_ativa())
-            messagebox.showerror("Inicializacao", f"Nao foi possivel ajustar a inicializacao:\n{err}", parent=self.root)
+            messagebox.showerror("Inicialização", f"Não foi possível ajustar a inicialização:\n{err}", parent=self.root)
 
     def _abrir_painel(self):
         try:
@@ -470,7 +473,7 @@ class JanelaCompanheiro:
         mus = snap.get("musica") or {}
         if not mus.get("ativa"):
             self.lbl_musica.configure(fg=MUTED)
-            self.var_musica_status.set("Musica pausada")
+            self.var_musica_status.set("Música pausada")
         elif mus.get("erro"):
             self.lbl_musica.configure(fg=ERR)
             self.var_musica_status.set(f"Erro: {mus['erro']}")

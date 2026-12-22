@@ -46,7 +46,7 @@ def _caminho_modulo(subpasta, nome_arq):
     for cam in candidatos:
         if os.path.isfile(cam):
             return cam
-    raise FileNotFoundError(f"modulo {subpasta}/{nome_arq} nao encontrado")
+    raise FileNotFoundError(f"módulo {subpasta}/{nome_arq} não encontrado")
 
 
 def carregar_modulos():
@@ -59,7 +59,7 @@ def carregar_modulos():
         caminho = _caminho_modulo(subpasta, arq)
         spec = importlib.util.spec_from_file_location(mod_nome, caminho)
         if spec is None or spec.loader is None:
-            raise ImportError(f"nao foi possivel carregar {caminho}")
+            raise ImportError(f"não foi possível carregar {caminho}")
         mod = importlib.util.module_from_spec(spec)
         sys.modules[mod_nome] = mod
         spec.loader.exec_module(mod)
@@ -98,7 +98,7 @@ def testar_conexao(host, chave=None, timeout=4):
         corpo = resp.read(16384)  # "ver" e o ultimo campo: resposta cortada nao mostra a versao
         status = resp.status
     except (OSError, http.client.HTTPException) as err:
-        return {"ok": False, "chave_ok": None, "versao": "", "mensagem": f"sem resposta do relogio ({err})"}
+        return {"ok": False, "chave_ok": None, "versao": "", "mensagem": f"sem resposta do relógio ({err})"}
     finally:
         conn.close()
 
@@ -112,11 +112,11 @@ def testar_conexao(host, chave=None, timeout=4):
         except ValueError:
             pass
     elif status != 401:
-        return {"ok": False, "chave_ok": None, "versao": "", "mensagem": f"relogio respondeu HTTP {status}"}
+        return {"ok": False, "chave_ok": None, "versao": "", "mensagem": f"relógio respondeu HTTP {status}"}
 
     if not chave_limpa:
         ver_txt = f" (firmware {versao})" if versao else ""
-        return {"ok": True, "chave_ok": None, "versao": versao, "mensagem": f"Relogio acessivel{ver_txt}. Falta validar a chave."}
+        return {"ok": True, "chave_ok": None, "versao": versao, "mensagem": f"Relógio acessível{ver_txt}. Falta validar a chave."}
 
     conn2 = http.client.HTTPConnection(alvo_host, alvo_porta, timeout=timeout)
     try:
@@ -148,9 +148,9 @@ def testar_conexao(host, chave=None, timeout=4):
         return {"ok": False, "chave_ok": False, "versao": versao, "mensagem": f"redirecionamento ({st2}) recusado"}
     if st2 in (200, 400):
         ver_txt = f" · v{versao}" if versao else ""
-        return {"ok": True, "chave_ok": True, "versao": versao, "mensagem": f"Conectado e chave valida{ver_txt}."}
+        return {"ok": True, "chave_ok": True, "versao": versao, "mensagem": f"Conectado e chave válida{ver_txt}."}
     if st2 == 401:
-        return {"ok": True, "chave_ok": False, "versao": versao, "mensagem": "Relogio encontrado, mas chave recusada (401)."}
+        return {"ok": True, "chave_ok": False, "versao": versao, "mensagem": "Relógio encontrado, mas chave recusada (401)."}
     if st2 == 403:
         return {"ok": True, "chave_ok": False, "versao": versao, "mensagem": "Recusado (403): crie a chave no painel e use o IP local."}
     if st2 == 404:
@@ -202,7 +202,7 @@ def _atualizar_json_com_backup(caminho, transformar):
         if bruto:
             parsed = json.loads(bruto)
             if not isinstance(parsed, dict):
-                raise ValueError(f"conteudo invalido em {caminho}")
+                raise ValueError(f"conteúdo inválido em {caminho}")
             dados = parsed
         backup = caminho + SUFIXO_BACKUP
         sl = dados.get("statusLine")
@@ -306,9 +306,9 @@ def configurar_hooks_ia(claude_settings=None, agy_settings=None, comando_statusl
         for cam in (c_path, a_path):
             atual = _statusline_atual(cam)
             if atual is None:
-                raise ValueError(f"nao consegui ler {cam}; nada foi alterado")
+                raise ValueError(f"não consegui ler {cam}; nada foi alterado")
             if atual and not _eh_nosso(atual):
-                raise ValueError(f"{cam} ja tem outro statusLine; nada foi alterado")
+                raise ValueError(f"{cam} já tem outro statusLine; nada foi alterado")
     cmd = comando_statusline or comando_statusline_padrao()
 
     def _set_claude(d):
@@ -411,7 +411,7 @@ class MotorCompanheiro:
             return
         if not cfg.get("musica_ativa") and not cfg.get("ia_ativa"):
             self._snap["icone_estado"] = "PAUSADO"
-            self._snap["resumo"] = "Sincronizacao pausada"
+            self._snap["resumo"] = "Sincronização pausada"
             return
         erros = [e for e in (m.get("erro"), ia.get("erro")) if e]
         if erros and not m.get("ultimo_envio") and not ia.get("ultimo_envio"):
@@ -435,7 +435,7 @@ class MotorCompanheiro:
             self._snap["resumo"] = f"IA C:{ia['claude']} X:{ia['codex']} A:{ia['antigravity']}"[:60]
             return
         self._snap["icone_estado"] = "OK_MUSICA"
-        self._snap["resumo"] = "Aguardando musica no Windows"
+        self._snap["resumo"] = "Aguardando música no Windows"
 
     def _notificar(self):
         with self._lock:

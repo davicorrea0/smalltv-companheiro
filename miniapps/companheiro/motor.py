@@ -93,9 +93,9 @@ def testar_conexao(host, chave=None, timeout=4):
         conn.connect()
         if conn.sock is not None:
             conn.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        conn.request("GET", "/api/state", headers={"Host": alvo, "Connection": "close"})
+        conn.request("GET", "/api/state?cfg=0", headers={"Host": alvo, "Connection": "close"})
         resp = conn.getresponse()
-        corpo = resp.read(2048)
+        corpo = resp.read(16384)  # "ver" e o ultimo campo: resposta cortada nao mostra a versao
         status = resp.status
     except (OSError, http.client.HTTPException) as err:
         return {"ok": False, "chave_ok": None, "versao": "", "mensagem": f"sem resposta do relogio ({err})"}

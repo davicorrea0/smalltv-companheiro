@@ -94,7 +94,8 @@ class _ServidorWatchMock:
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 if outer.status_state == 200:
-                    self.wfile.write(b'{"ver":"1.26.5","on":1}')
+                    # como no firmware: "ver" e o ultimo campo, depois de mais de 2 KB
+                    self.wfile.write(b'{"on":1,"enchimento":"' + b"x" * 3000 + b'","ver":"1.26.5"}')
 
             def do_POST(self):
                 tam = int(self.headers.get("Content-Length") or "0")
@@ -262,6 +263,7 @@ class TestMotorEIntegracao(unittest.TestCase):
             self.assertTrue(ok["ok"])
             self.assertTrue(ok["chave_ok"])
             self.assertEqual(ok["versao"], "1.26.5")
+            self.assertEqual(srv.requisicoes[0][1], "/api/state?cfg=0")
 
             ruim = motor.testar_conexao(srv.host, "f" * 32)
             self.assertTrue(ruim["ok"])

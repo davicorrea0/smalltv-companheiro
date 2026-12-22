@@ -5,6 +5,8 @@ import os
 import tempfile
 import time
 
+VERSAO = "0.1.0"
+
 PACOTES_MUSICA = (
     ("musica-vidro", "Música Vidro (desfoque)", "vidro"),
     ("musica-player", "Música (barra + divisória)", "limpo"),
@@ -43,14 +45,14 @@ def destino_seguro(texto):
     """Aceita apenas IPv4 privado/loopback/link-local (com porta opcional nos testes) ou *.local."""
     t = (texto or "").strip()
     if not t:
-        raise ValueError("informe o IP do relogio (ex.: 192.168.1.50) ou smalltv.local")
+        raise ValueError("informe o IP do relógio (ex.: 192.168.1.50) ou smalltv.local")
     for ch in t:
         if ch.isspace() or ch in "/\\?#":
             raise ValueError("informe apenas o IP local ou nome .local (sem http:// ou barra)")
     host, sep, porta_txt = t.rpartition(":")
     if sep:
         if not porta_txt.isdigit() or not (1 <= int(porta_txt) <= 65535):
-            raise ValueError("porta invalida no endereco do relogio")
+            raise ValueError("porta inválida no endereço do relógio")
         alvo = host
     else:
         alvo = t
@@ -59,9 +61,9 @@ def destino_seguro(texto):
     try:
         ip = ipaddress.IPv4Address(alvo)
     except ValueError:
-        raise ValueError("use o IP do relogio (192.168.x.x) ou o nome .local dele") from None
+        raise ValueError("use o IP do relógio (192.168.x.x) ou o nome .local dele") from None
     if not (ip.is_private or ip.is_loopback or ip.is_link_local):
-        raise ValueError("o relogio precisa estar na rede local (IP privado)")
+        raise ValueError("o relógio precisa estar na rede local (IP privado)")
     return t
 
 

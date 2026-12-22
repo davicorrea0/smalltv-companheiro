@@ -17,12 +17,12 @@ No terminal and no environment variables to set by hand. Everything runs on your
 2. Once: `pip install pillow==12.3.0` (only needed for album covers).
 3. Double click `miniapps/companheiro/Abrir SmallTV.vbs`.
 
-**Option B, single `.exe`:** each build of the [companheiro workflow](.github/workflows/companheiro.yml) produces `SmallTV-Companheiro.exe` as an Actions artifact. The `.exe` is not digitally signed, so Windows SmartScreen and some antivirus programs may warn the first time. If you prefer not to allow it, use Option A: it runs the same open code.
+**Option B, no Python:** each build of the [companheiro workflow](.github/workflows/companheiro.yml) produces a `SmallTV-Companheiro-windows` zip as an Actions artifact. Unzip the whole folder to a permanent place (the hooks and the startup shortcut point to it) and open `SmallTV-Companheiro.exe`. The `.exe` is not digitally signed, so Windows SmartScreen and some antivirus programs may warn the first time. If you prefer not to allow it, use Option A: it runs the same open code.
 
 Then, in the window:
 
 1. Type the clock address (`192.168.x.x` or `smalltv.local`).
-2. On the clock panel, open *Settings → Home Assistant*, create the write key and paste it in **Save key**. The key goes to the Windows Credential Manager, never to a file.
+2. On the clock panel, open *Miniapps → Home Assistant*, create the write key and paste it in **Save key**. The key goes to the Windows Credential Manager, never to a file.
 3. Click **Test connection**.
 4. For Claude and Antigravity, **Configure hooks** shows your current `statusLine` and asks before changing anything. A backup is kept, and **Restore hooks** brings it back.
 
@@ -49,6 +49,8 @@ python -I miniapps/musica/test_musica.py
 python -I miniapps/companheiro/test_companheiro.py
 ```
 
+After packaging, `python -I miniapps/companheiro/conferir_exe.py build/SmallTV-Companheiro/SmallTV-Companheiro.exe` runs the real `.exe` and fails if a module is missing or the Claude hook takes more than 2 seconds.
+
 ## License
 
 GPL-3.0, the same as the official repository, from which `tokensmall` and `musica` are copied.
@@ -66,6 +68,6 @@ Tudo roda no seu PC e só conversa com o relógio na rede local.
 
 **Instalar pelo Python:** baixe este repositório, rode uma vez `pip install pillow==12.3.0` e dê duplo clique em `miniapps/companheiro/Abrir SmallTV.vbs`. O guia completo está em [miniapps/companheiro/README.md](miniapps/companheiro/README.md).
 
-**Executável:** cada build do workflow gera o `SmallTV-Companheiro.exe` como artifact. Ele não tem assinatura digital, e o SmartScreen pode avisar na primeira vez.
+**Sem Python:** cada build do workflow gera um zip `SmallTV-Companheiro-windows` como artifact. Extraia a pasta inteira num lugar fixo (os hooks e o atalho de início apontam para ela) e abra o `SmallTV-Companheiro.exe`. Ele não tem assinatura digital, e o SmartScreen pode avisar na primeira vez.
 
 O `tokensmall` e o `musica` são cópias exatas do repositório oficial, no commit anotado em `miniapps/ORIGEM.txt`. Correções nesses dois vão primeiro ao oficial e depois voltam para cá pelo `sincronizar.py`.

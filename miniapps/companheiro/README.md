@@ -15,11 +15,13 @@ Aplicativo leve para Windows que junta o player de **Música (`musica`)** e o us
    - No painel do relógio, entre em **Miniapps → Home Assistant → Criar chave**, copie a chave de 32 caracteres e clique em **Salvar chave**.
    - Clique em **Testar conexão** para confirmar relógio e chave.
    - Escolha o estilo da tela de música (**Música Vidro**, **Música** ou **Música Miniplayer**) e, se quiser, filtre para **Somente Spotify**.
-   - Na parte de **Uso de IA**, clique em **Configurar hooks** para habilitar o `statusLine` do Claude CLI e do Antigravity CLI. Antes de mudar qualquer coisa, a janela mostra o `statusLine` que você já tem e pede confirmação; uma cópia de cada arquivo fica guardada (`.bak-tokensmall`) e **Restaurar hooks** volta para ela.
+   - Na parte de **Uso de IA**, clique em **Configurar hooks** para habilitar o `statusLine` do Claude CLI e do Antigravity CLI. Antes de mudar qualquer coisa, a janela mostra o `statusLine` que você já tem e pede confirmação; uma cópia de cada arquivo fica guardada (`.bak-tokensmall`) e **Restaurar hooks** devolve só o `statusLine` ao que era; as outras configurações ficam como estão.
 4. Ao fechar no **X**, o app continua rodando silencioso na **bandeja do Windows** (ao lado do relógio do sistema). Clique com o botão direito no ícone do tomate para pausar/retomar Música ou IAs, trocar o estilo de capa, atualizar na hora ou abrir a janela de novo.
 
-### Opção B: executável único (`SmallTV-Companheiro.exe`, sem precisar de Python)
-Quem baixar o `SmallTV-Companheiro.exe` gerado pelo workflow [companheiro.yml](../../.github/workflows/companheiro.yml) só precisa dar duplo clique para abrir.
+### Opção B: pasta com o executável (sem precisar de Python)
+Baixe o zip `SmallTV-Companheiro-windows` gerado pelo workflow [companheiro.yml](../../.github/workflows/companheiro.yml), extraia a pasta inteira num lugar fixo e abra o `SmallTV-Companheiro.exe`. Antes de trocar ou mover a pasta, saia do app pelo ícone da bandeja (o **X** só esconde a janela). Se mudar a pasta de lugar, clique de novo em **Configurar hooks** e refaça a opção de iniciar com o Windows: os dois guardam o caminho do executável.
+
+É uma pasta, e não um arquivo só, porque o Claude Code chama o executável a cada mensagem: em pasta ele responde em menos de meio segundo, e o arquivo único levava cerca de 4.
 
 > **Aviso:** o `.exe` não tem assinatura digital. O Windows SmartScreen e alguns antivírus podem bloqueá-lo ou avisar na primeira vez. Se preferir não liberar, use a Opção A (Python), que roda o mesmo código aberto deste repositório.
 
@@ -27,7 +29,10 @@ Para gerar o `.exe` localmente nesta máquina:
 ```powershell
 powershell -ExecutionPolicy Bypass -File miniapps/companheiro/empacotar.ps1 -InstalarDeps
 ```
-O executável sai em `build/SmallTV-Companheiro.exe`.
+O executável sai em `build/SmallTV-Companheiro/SmallTV-Companheiro.exe`. Para conferir se ele abre com todos os módulos e se o hook responde a tempo:
+```powershell
+python -I miniapps/companheiro/conferir_exe.py build/SmallTV-Companheiro/SmallTV-Companheiro.exe
+```
 
 ## Privacidade e segurança (Regra K13)
 

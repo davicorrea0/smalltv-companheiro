@@ -12,10 +12,14 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 if AQUI not in sys.path:
     sys.path.insert(0, AQUI)
 
-import bandeja
-import config_comp
-import credenciais
-import motor
+if sys.argv[1:2] == ["statusline"]:
+    # O Claude Code chama isto a cada mensagem: sem carregar a janela, a bandeja nem o Pillow.
+    bandeja = config_comp = credenciais = motor = None
+else:
+    import bandeja
+    import config_comp
+    import credenciais
+    import motor
 
 _MUTEX_NOME = "Local\\SmallTVPomodoroCompanheiro"
 
@@ -43,6 +47,18 @@ def _liberar_mutex(handle):
         k32.CloseHandle(handle)
 
 
+def _avisar_ja_aberto():
+    if os.name != "nt":
+        return
+    ctypes.WinDLL("user32").MessageBoxW(
+        None,
+        "O SmallTV Companheiro já está aberto.\nProcure o ícone do tomate na bandeja, perto do relógio do Windows.\n"
+        "Se o ícone não aparecer, encerre o programa pelo Gerenciador de Tarefas e abra de novo.",
+        "SmallTV Companheiro",
+        0x40 | 0x10000,  # ícone de informação, à frente das outras janelas
+    )
+
+
 def _executar_ver():
     m = motor.MotorCompanheiro()
     snap = m.estado_snapshot()
@@ -67,7 +83,11 @@ def _executar_ver():
 
 
 def _executar_statusline(silencioso=False):
-    _, tokensmall_mod = motor.carregar_modulos()
+    pasta = os.path.join(os.path.dirname(AQUI), "tokensmall")
+    if not getattr(sys, "frozen", False) and pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import tokensmall as tokensmall_mod  # no .exe vem do pacote (--hidden-import no empacotar.ps1)
+
     ns = argparse.Namespace(silencioso=silencioso)
     return tokensmall_mod.cmd_statusline(ns)
 
@@ -75,6 +95,8 @@ def _executar_statusline(silencioso=False):
 def _executar_app(minimizado=False):
     mutex = _adquirir_mutex()
     if mutex is False:
+        if not minimizado:  # no início junto com o Windows ninguém pediu a janela
+            _avisar_ja_aberto()
         return 0
 
     import janela  # lazy import para permitir CLI sem Tk
@@ -173,8 +195,9 @@ def principal(argv=None):
         bandeja.salvar_ico(dest, "OK_MUSICA")
         return 0
 
-    p = argparse.ArgumentParser(description="SmallTV Companheiro (Musica e Uso de IAs)")
-    p.add_argument("--minimizado", action="store_true", help="inicia oculto na bandeja se a chave ja estiver salva")
+    p = argparse.ArgumentParser(description="SmallTV Companheiro (Música e Uso de IAs)")
+    p.add_argument("--minimizado", action="store_true", help="inicia oculto na bandeja se a chave já estiver salva")
+    p.add_argument("--version", action="version", version="SmallTV Companheiro " + config_comp.VERSAO)
     args = p.parse_args(lista)
     return _executar_app(minimizado=args.minimizado)
 

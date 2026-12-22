@@ -27,7 +27,7 @@ def normalizar_chave(texto):
     if not _RE_CHAVE.fullmatch(limpo):
         raise ValueError(
             "a chave de escrita precisa ter 32 caracteres hexadecimais "
-            "(Miniapps -> Home Assistant -> Criar chave); a senha do painel nao serve"
+            "(Miniapps -> Home Assistant -> Criar chave); a senha do painel não serve"
         )
     return limpo.lower()
 
@@ -125,7 +125,7 @@ def ler_chave(alvo=ALVO_PADRAO, aceitar_env=True, incluir_legado=True):
 def guardar_chave(chave, alvo=ALVO_PADRAO):
     """Salva a chave normalizada (32 hex) apenas no Gerenciador de Credenciais do Windows."""
     if os.name != "nt":
-        raise RuntimeError("Gerenciador de Credenciais disponivel somente no Windows")
+        raise RuntimeError("Gerenciador de Credenciais disponível somente no Windows")
     normalizada = normalizar_chave(chave)
     blob = normalizada.encode("utf-16-le")
     buf = (ctypes.c_ubyte * len(blob)).from_buffer_copy(blob)
@@ -143,7 +143,7 @@ def guardar_chave(chave, alvo=ALVO_PADRAO):
     cred.UserName = "smalltv"
     ok = _ADVAPI32.CredWriteW(ctypes.byref(cred), 0)
     if not ok:
-        raise OSError(ctypes.get_last_error(), "nao foi possivel gravar a credencial no Windows")
+        raise OSError(ctypes.get_last_error(), "não foi possível gravar a credencial no Windows")
 
 
 def apagar_chave(alvo=ALVO_PADRAO):
@@ -156,7 +156,7 @@ def apagar_chave(alvo=ALVO_PADRAO):
     err = ctypes.get_last_error()
     if err == ERROR_NOT_FOUND:
         return False
-    raise OSError(err, "nao foi possivel remover a credencial do Windows")
+    raise OSError(err, "não foi possível remover a credencial do Windows")
 
 
 def estado_chave(alvo=ALVO_PADRAO, aceitar_env=True):
@@ -216,7 +216,7 @@ def inicializacao_ativa(pasta_startup=None):
 def ativar_inicializacao(script_ou_exe, pasta_trabalho=None, icone=None, pasta_startup=None):
     """Cria atalho na pasta Inicializar do Windows sem nenhuma chave ou segredo."""
     if os.name != "nt":
-        raise RuntimeError("Atalho de inicializacao disponivel somente no Windows")
+        raise RuntimeError("Atalho de inicialização disponível somente no Windows")
     destino = atalho_inicializacao_caminho(pasta_startup)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     alvo_abs = os.path.abspath(script_ou_exe)

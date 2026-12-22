@@ -38,8 +38,11 @@ If Err.Number <> 0 Then
   sh.Run "pyw.exe -3 """ & scriptPath & """", 0, False
 End If
 If Err.Number <> 0 Then
-  MsgBox "Nao encontrei o Python 3 neste PC." & vbCrLf & vbCrLf & _
-         "Instale Python 3 (python.org) com pip install pillow, ou baixe o SmallTV-Companheiro.exe nos Releases do GitHub.", _
+  MsgBox "N" & ChrW(227) & "o encontrei o Python 3 neste PC." & vbCrLf & vbCrLf & _
+         "1. Instale o Python 3 (python.org/downloads)." & vbCrLf & _
+         "2. No terminal, rode: py -m pip install pillow==12.3.0" & vbCrLf & _
+         "3. Abra este arquivo de novo." & vbCrLf & vbCrLf & _
+         "Guia: github.com/davicorrea0/smalltv-companheiro", _
          vbExclamation, "SmallTV Companheiro"
 End If
 On Error GoTo 0

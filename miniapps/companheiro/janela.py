@@ -81,10 +81,11 @@ class JanelaCompanheiro:
 
         self.var_startup = tk.BooleanVar(value=credenciais.inicializacao_ativa() if os.name == "nt" else False)
 
+        self._minimo = None
         self._montar_ui()
-        self._ajustar_tamanho()
         self._atualizar_badge_chave()
         self._alternar_preset_ui()
+        self._ajustar_tamanho(inicial=True)
         self.root.protocol("WM_DELETE_WINDOW", self.esconder)
 
         if minimizado:
@@ -104,12 +105,26 @@ class JanelaCompanheiro:
         # no Mac um ponto é um pixel: o mesmo número sai menor que no Windows
         return (self._familia, tamanho + 3 if sistema.MAC else tamanho, *estilo)
 
-    def _ajustar_tamanho(self):
-        """A fonte e a escala da tela variam: a janela cresce até caber tudo, inclusive o rodapé."""
+    def _ajustar_tamanho(self, inicial=False):
+        """A fonte, a escala da tela e as mensagens variam: a janela cresce até caber tudo, e nunca passa da tela."""
         self.root.update_idletasks()
-        larg, alt = max(560, self.root.winfo_reqwidth()), self.root.winfo_reqheight()
-        self.root.geometry(f"{larg}x{alt}")
+        larg = max(560, self.root.winfo_reqwidth())
+        alt = min(self.root.winfo_reqheight(), self.root.winfo_screenheight() - 80)
+        if (larg, alt) == self._minimo:
+            return
+        self._minimo = (larg, alt)
         self.root.minsize(larg, alt)
+        atual = (self.root.winfo_width(), self.root.winfo_height())
+        if inicial or larg > atual[0] or alt > atual[1]:
+            if not inicial:
+                larg, alt = max(larg, atual[0]), max(alt, atual[1])
+            self.root.geometry(f"{larg}x{alt}")
+
+    def _quebrar_linha(self, rotulo):
+        """Mensagem longa ocupa mais linhas em vez de sair cortada."""
+        rotulo.configure(wraplength=500, justify="left")
+        rotulo.bind("<Configure>", lambda e: rotulo.configure(wraplength=max(200, e.width - 4)))
+        return rotulo
 
     def _aplicar_icone_janela(self):
         if not sistema.WINDOWS:
@@ -228,7 +243,7 @@ class JanelaCompanheiro:
         tk.Label(r3, text=" · No painel: Miniapps -> Home Assistant -> Criar chave", bg=CARD, fg=MUTED, font=self._f(8)).pack(side="left")
 
         self.lbl_teste = tk.Label(c1, textvariable=self.var_teste, bg=CARD, fg=MUTED, font=self._f(8), anchor="w")
-        self.lbl_teste.pack(fill="x", pady=(4, 0))
+        self._quebrar_linha(self.lbl_teste).pack(fill="x", pady=(4, 0))
 
         # Card 2: Musica
         c2 = self._card(self.root, f"Música (Spotify e players do {sistema.NOME})", cor_titulo=GREEN)
@@ -273,12 +288,12 @@ class JanelaCompanheiro:
         self._btn(self.row_custom, "Aplicar", self._salvar_preferencias).pack(side="left")
 
         self.lbl_musica = tk.Label(c2, textvariable=self.var_musica_status, bg=CARD, fg=TEXT, font=self._f(9), anchor="w")
-        self.lbl_musica.pack(fill="x", pady=(6, 0))
+        self._quebrar_linha(self.lbl_musica).pack(fill="x", pady=(6, 0))
         if not motor.PIL_DISPONIVEL:
-            tk.Label(
+            self._quebrar_linha(tk.Label(
                 c2, text=f"Aviso: Pillow ausente, capa desativada ({sistema.DICA_PILLOW}).",
                 bg=CARD, fg=WARN, font=self._f(8), anchor="w",
-            ).pack(fill="x", pady=(2, 0))
+            )).pack(fill="x", pady=(2, 0))
 
         if not self.motor.tem_musica:
             c2.master.pack_forget()
@@ -304,11 +319,12 @@ class JanelaCompanheiro:
             tk.Label(box, text=nome, bg=INPUT_BG, fg=cor, font=self._f(8, "bold")).pack(anchor="w", padx=8, pady=(4, 0))
             tk.Label(box, textvariable=var, bg=INPUT_BG, fg=TEXT, font=self._f(9, "bold")).pack(anchor="w", padx=8, pady=(0, 5))
 
-        tk.Label(c3, textvariable=self.var_ia_msg, bg=CARD, fg=MUTED, font=self._f(8), anchor="w", justify="left").pack(fill="x")
+        self._quebrar_linha(tk.Label(c3, textvariable=self.var_ia_msg, bg=CARD, fg=MUTED, font=self._f(8), anchor="w")).pack(fill="x")
 
         # Rodape
         foot = tk.Frame(self.root, bg=BG)
-        foot.pack(fill="x", padx=14, pady=(6, 12))
+        # primeiro na fila do espaço: numa tela baixa, quem encolhe são os cartões, e o Sair continua à vista
+        foot.pack(side="bottom", fill="x", padx=14, pady=(6, 12), before=self.root.winfo_children()[0])
         if os.name == "nt":
             tk.Checkbutton(
                 foot, text="Iniciar junto com o Windows", variable=self.var_startup,
@@ -342,6 +358,7 @@ class JanelaCompanheiro:
             self.var_app.set("spotify")
             self.var_ignorar.set("")
         self._alternar_preset_ui()
+        self._ajustar_tamanho()
         self._salvar_preferencias()
 
     def _trocar_pacote(self):
@@ -388,35 +405,66 @@ class JanelaCompanheiro:
         self.lbl_teste.configure(fg=GREEN)
         self.var_teste.set(f"Endereço salvo: {ip}")
 
+    def _com_o_cofre(self, fazer, sucesso):
+        """Fora do Windows o cofre pode pedir desbloqueio e demorar: roda numa thread, para a janela não travar."""
+        def _fim(err):
+            if self._fechado:
+                return
+            if err:
+                self.lbl_teste.configure(fg=ERR)
+                self.var_teste.set(str(err))
+            else:
+                sucesso()
+
+        def _tentar():
+            try:
+                fazer()
+            except Exception as err:
+                return err
+            return None
+
+        if sistema.WINDOWS:
+            _fim(_tentar())
+            return
+        self.lbl_teste.configure(fg=MUTED)
+        self.var_teste.set(f"Falando com o {sistema.COFRE}...")
+
+        def _worker():
+            err = _tentar()
+            try:
+                self.root.after(0, lambda: _fim(err))
+            except (tk.TclError, RuntimeError):
+                pass  # a janela fechou no meio
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _salvar_chave_clicado(self):
         bruto = self.var_chave.get().strip()
         if not bruto:
             self.lbl_teste.configure(fg=WARN)
             self.var_teste.set("Cole a chave de escrita (32 caracteres) no campo antes de salvar.")
             return
-        try:
-            credenciais.guardar_chave(bruto)
-        except Exception as err:
-            self.lbl_teste.configure(fg=ERR)
-            self.var_teste.set(str(err))
-            return
-        self.var_chave.set("")
-        self._salvar_preferencias()
-        self.motor.forcar_atualizacao()
-        self.lbl_teste.configure(fg=GREEN)
-        self.var_teste.set(f"Chave salva com segurança no {sistema.COFRE}.")
+
+        def _sucesso():
+            self.var_chave.set("")
+            self._salvar_preferencias()
+            self.motor.forcar_atualizacao()
+            self.lbl_teste.configure(fg=GREEN)
+            self.var_teste.set(f"Chave salva com segurança no {sistema.COFRE}.")
+
+        self._com_o_cofre(lambda: credenciais.guardar_chave(bruto), _sucesso)
 
     def _apagar_chave_clicado(self):
-        try:
+        def _apagar():
             credenciais.apagar_chave(credenciais.ALVO_PADRAO)
             credenciais.apagar_chave(credenciais.ALVO_LEGADO)
-        except (OSError, RuntimeError) as err:
-            self.lbl_teste.configure(fg=ERR)
-            self.var_teste.set(str(err))
-            return
-        self.motor.forcar_atualizacao()
-        self.lbl_teste.configure(fg=MUTED)
-        self.var_teste.set(f"Chave removida do {sistema.COFRE}.")
+
+        def _sucesso():
+            self.motor.forcar_atualizacao()
+            self.lbl_teste.configure(fg=MUTED)
+            self.var_teste.set(f"Chave removida do {sistema.COFRE}.")
+
+        self._com_o_cofre(_apagar, _sucesso)
 
     def _atualizar_badge_chave(self):
         # vem do motor: esta função roda a cada segundo, e no Mac e no Linux ler o cofre poderia travar a janela
@@ -572,6 +620,7 @@ class JanelaCompanheiro:
         if self._fechado:
             return
         self.atualizar_status()
+        self._ajustar_tamanho()
         if self.bandeja:
             self.bandeja.atualizar()
         self.root.after(1000, self._tick)

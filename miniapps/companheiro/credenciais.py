@@ -118,9 +118,11 @@ def _ler_credencial_windows(alvo):
 _SECURITY = "/usr/bin/security"
 _CONTA = "smalltv"
 _VALE_AUSENTE = 30
-PRAZO_COFRE = 20  # s: o sistema pode abrir uma janela pedindo para desbloquear o cofre
+PRAZO_COFRE = 60  # s: o sistema pode abrir uma janela pedindo para desbloquear o cofre
 _cache = {}
-_trava_cache = threading.Lock()
+_geracao = 0
+_trava_cache = threading.Lock()    # só para mexer no _cache: nunca fica presa esperando o cofre
+_trava_leitura = threading.Lock()  # uma consulta ao cofre por vez
 
 
 def _rodar_cofre(args, entrada=None):
@@ -175,8 +177,10 @@ def _apagar_cofre(alvo):
 
 
 def _ler_cofre_com_cache(alvo):
-    with _trava_cache:
-        chave, origem, quando = _cache.get(alvo, (None, "", 0.0))
+    with _trava_leitura:
+        with _trava_cache:
+            chave, origem, quando = _cache.get(alvo, (None, "", 0.0))
+            geracao = _geracao
         if chave or (origem and time.monotonic() - quando < _VALE_AUSENTE):
             return chave, origem
         try:
@@ -184,13 +188,17 @@ def _ler_cofre_com_cache(alvo):
             origem = "cofre" if chave else "ausente"
         except (OSError, RuntimeError):
             chave, origem = None, "erro"
-        _cache[alvo] = (chave, origem, time.monotonic())
+        with _trava_cache:
+            if geracao == _geracao:  # esquecido durante a leitura: o que foi lido pode ser a chave antiga
+                _cache[alvo] = (chave, origem, time.monotonic())
         return chave, origem
 
 
 def esquecer_cache():
     """A próxima leitura consulta o cofre de novo (no Windows, toda leitura já consulta)."""
+    global _geracao
     with _trava_cache:
+        _geracao += 1
         _cache.clear()
 
 

@@ -606,6 +606,44 @@ class TestMacELinux(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "libsecret-tools"):
             credenciais._gravar_cofre("alvo", CHAVE_FALSA_LOWER)
 
+    def test_chave_achada_fica_e_ausencia_vence(self):
+        falso = self._cofre(False)
+        with mock.patch.object(credenciais.time, "monotonic") as agora:
+            agora.return_value = 100.0
+            self.assertEqual(credenciais._ler_cofre_com_cache("alvo"), (None, "ausente"))
+            falso.valor = CHAVE_FALSA_LOWER  # criada por fora
+            agora.return_value = 110.0
+            self.assertEqual(credenciais._ler_cofre_com_cache("alvo"), (None, "ausente"))
+            agora.return_value = 131.0
+            self.assertEqual(credenciais._ler_cofre_com_cache("alvo"), (CHAVE_FALSA_LOWER, "cofre"))
+            agora.return_value = 9999.0
+            self.assertEqual(credenciais._ler_cofre_com_cache("alvo"), (CHAVE_FALSA_LOWER, "cofre"))
+        self.assertEqual(falso.leituras, 2)
+
+    def test_cofre_preso_nao_segura_a_janela_nem_devolve_chave_velha(self):
+        """Atualizar agora, na thread da janela, com o motor esperando o cofre ser desbloqueado."""
+        lendo, soltar = threading.Event(), threading.Event()
+
+        def preso(_alvo):
+            lendo.set()
+            soltar.wait(10)
+            return CHAVE_FALSA_LOWER
+
+        with mock.patch.object(credenciais, "_ler_cofre", preso):
+            t = threading.Thread(target=credenciais._ler_cofre_com_cache, args=("alvo",))
+            t.start()
+            try:
+                self.assertTrue(lendo.wait(5))
+                inicio = time.monotonic()
+                credenciais.esquecer_cache()
+                demora = time.monotonic() - inicio
+            finally:
+                soltar.set()
+                t.join()
+        self.assertLess(demora, 1)
+        with mock.patch.object(credenciais, "_ler_cofre", return_value=None):
+            self.assertEqual(credenciais._ler_cofre_com_cache("alvo"), (None, "ausente"))
+
     def test_janela_nao_le_o_cofre(self):
         """Fora do Windows, só as threads do motor leem a chave: um cofre bloqueado não pode travar a janela."""
         with mock.patch.object(motor.sistema, "WINDOWS", False), \
@@ -661,6 +699,24 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
             self.assertTrue(h)
             bandeja.destruir_hicon(h)
 
+    def _confere_que_cabe(self, app):
+        for _ in range(3):  # a quebra de linha muda a altura depois do primeiro desenho
+            app.root.update()
+            app._ajustar_tamanho()
+        app.root.update()
+        self.assertLessEqual(app.root.winfo_reqheight(), max(app.root.winfo_height(), app.root.winfo_screenheight() - 80))
+        baixa = app.root.winfo_reqheight() > app.root.winfo_height()  # tela menor que o conteúdo: só o rodapé é garantido
+        for w in _todos(app.root):
+            if w.winfo_class() in ("Label", "Button", "Checkbutton", "Radiobutton") and w.winfo_viewable():
+                self.assertGreaterEqual(w.winfo_width(), w.winfo_reqwidth(), f"texto cortado: {w.cget('text')}")
+                self.assertLessEqual(w.winfo_rootx() + w.winfo_width(), app.root.winfo_rootx() + app.root.winfo_width())
+                if not baixa or w.cget("text") == "Sair":
+                    self.assertGreaterEqual(w.winfo_height(), w.winfo_reqheight(), f"texto cortado: {w.cget('text')}")
+                    self.assertLessEqual(w.winfo_rooty() + w.winfo_height(), app.root.winfo_rooty() + app.root.winfo_height(),
+                                         f"abaixo da janela: {w.cget('text')}")
+        self.assertTrue([w for w in _todos(app.root) if w.winfo_class() in ("Label", "Button") and w.cget("text") == "Sair"
+                         and w.winfo_viewable()], "o botão Sair não aparece")
+
     def test_janela_tk_smoke(self):
         import tkinter as tk
         import janela
@@ -680,20 +736,35 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
             # sem bandeja, a janela não pode sumir: minimizada ela volta pelo Dock ou pela barra de tarefas
             self.assertEqual(app.root.state() == "withdrawn", sistema.WINDOWS)
             app.mostrar()
-            app.root.update()
-            for w in _todos(app.root):
-                if w.winfo_class() in ("Label", "Button", "Checkbutton", "Radiobutton"):
-                    self.assertLessEqual(w.winfo_rootx() + w.winfo_width(), app.root.winfo_rootx() + app.root.winfo_width(),
-                                         f"texto cortado: {w.cget('text')}")
-                    if w.winfo_manager() and w.winfo_viewable():
-                        self.assertLessEqual(w.winfo_rooty() + w.winfo_height(), app.root.winfo_rooty() + app.root.winfo_height(),
-                                             f"abaixo da janela: {w.cget('text')}")
-            rodape = [w for w in _todos(app.root) if w.winfo_class() in ("Label", "Button") and w.cget("text") == "Sair"]
-            self.assertTrue(rodape and rodape[0].winfo_viewable(), "o botão Sair não aparece")
+            self._confere_que_cabe(app)
+            # mensagem de várias linhas e a linha de "Personalizado" aumentam o conteúdo com a janela já aberta
+            app.var_teste.set("falta o programa secret-tool para guardar a chave " * 6)
+            app.var_preset.set(janela.PRESET_CUSTOM)
+            app._on_preset_mudou()
+            self._confere_que_cabe(app)
             app.sincronizar_da_config(dict(config_comp.CONFIG_PADRAO, musica_ativa=False))
             app.root.update()
             self.assertFalse(app.var_musica_ativa.get())
             app.sair()
+
+    def test_janela_abre_inteira_com_app_personalizado_salvo(self):
+        import tkinter as tk
+        import janela
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"SMALLTV_COMPANHEIRO_DIR": td}):
+            cfg = config_comp.salvar_config(dict(config_comp.CONFIG_PADRAO, musica_app="vlc"), td)  # a janela lê do arquivo
+            eng = motor.MotorCompanheiro(cfg=cfg, chave_fn=lambda: (None, "ausente"))
+            try:
+                app = janela.JanelaCompanheiro(eng, pasta=td)
+            except tk.TclError as err:
+                if os.environ.get("CI"):
+                    raise
+                self.skipTest(f"Tk indisponivel sem display: {err}")
+            app.root.update()
+            self.assertEqual(app.var_preset.get(), janela.PRESET_CUSTOM)
+            alt, precisa = app.root.winfo_height(), app.root.winfo_reqheight()
+            limite = app.root.winfo_screenheight() - 80
+            app.sair()
+        self.assertGreaterEqual(alt, min(precisa, limite))
 
     def test_statusline_grava_sem_carregar_janela_nem_pillow(self):
         entrada = json.dumps({"rate_limits": {"five_hour": {"used_percentage": 42, "resets_at": int(time.time()) + 7200}}})

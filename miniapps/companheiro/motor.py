@@ -12,10 +12,11 @@ import threading
 import time
 
 try:
-    from . import config_comp, credenciais, sistema
+    from . import config_comp, credenciais, leitores, sistema
 except ImportError:
     import config_comp
     import credenciais
+    import leitores
     import sistema
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -375,7 +376,7 @@ def _resumo_ia(v, prefixo):
 
 
 def musica_disponivel():
-    return sistema.WINDOWS
+    return sistema.WINDOWS or leitores.disponivel()
 
 
 class MotorCompanheiro:
@@ -387,7 +388,7 @@ class MotorCompanheiro:
         self._cfg = self._sem_musica_se_nao_ha(dict(cfg) if cfg is not None else config_comp.carregar_config())
         self._ao_mudar = ao_mudar
         self._leitor_factory = leitor_factory or (
-            lambda app, ign: self._musica_mod.LeitorWindows(app, ign)
+            lambda app, ign: (self._musica_mod.LeitorWindows if sistema.WINDOWS else leitores.criar)(app, ign)
         )
         self._chave_fn = chave_fn or (lambda: credenciais.ler_chave())
         # No Mac e no Linux ler o cofre pode demorar ou abrir uma janela do sistema: só as threads do motor leem.
@@ -688,11 +689,13 @@ class MotorCompanheiro:
                 try:
                     self.executar_passo_musica(leitor_ref, estado_sync)
                 except Exception as err:
+                    texto = str(err) if isinstance(err, leitores.FalhaLeitura) else (
+                        f"leitura {sistema.NOME}: {type(err).__name__}: {err}")
                     em_espera = getattr(self._musica_mod, "LeitorEmEspera", ())
                     with self._lock:
                         # a espera do leitor não pode esconder a falha que a causou
                         if not (isinstance(err, em_espera) and self._snap["musica"]["erro"]):
-                            self._snap["musica"]["erro"] = f"leitura {sistema.NOME}: {type(err).__name__}: {err}"[:200]
+                            self._snap["musica"]["erro"] = texto[:200]
                     self._notificar()
                 with self._lock:
                     intervalo = float(self._cfg.get("musica_intervalo", 1.0))

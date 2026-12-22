@@ -2,7 +2,7 @@
 
 A small window that feeds your [SmallTV Pomodoro](https://github.com/davicorrea0/smalltv-pomodoro) clock (Pomo Desk firmware on the GeekMagic SmallTV Ultra) with two things from your PC:
 
-- **Music:** what is playing (Spotify and other Windows media players), with the album cover.
+- **Music:** what is playing (Spotify and other players), with the album cover.
 - **AI usage:** the 5 hour and weekly limits of Claude Code (terminal) and Codex, and the 5 hour limit of Antigravity CLI. Claude Desktop works too, but it updates only now and then.
 
 It runs on Windows, and in beta on Mac and Linux:
@@ -10,7 +10,8 @@ It runs on Windows, and in beta on Mac and Linux:
 | | Windows | Mac (beta) | Linux (beta) |
 |---|---|---|---|
 | AI usage | Yes | Yes | Yes |
-| Music | Yes | Not yet | Not yet |
+| Music | Any player | Spotify and the Music app | Any player with MPRIS (Spotify, browsers, VLC) |
+| Album art | Yes | Music app only | When the player saves it as a local file |
 | Tray icon, start with the system | Yes | No, the window minimizes | No, the window minimizes |
 | Clock write key | Credential Manager | Keychain | Secret Service (GNOME Keyring, KWallet) |
 
@@ -30,7 +31,7 @@ Everything runs on your PC and talks only to the clock on your local network.
 
 **Windows, option B, no Python:** each build of the [companheiro workflow](.github/workflows/companheiro.yml) produces a `SmallTV-Companheiro-windows` zip as an Actions artifact. Unzip the whole folder to a permanent place (the hooks and the startup shortcut point to it) and open `SmallTV-Companheiro.exe`. The `.exe` is not digitally signed, so Windows SmartScreen and some antivirus programs may warn the first time. If you prefer not to allow it, use Option A: it runs the same open code.
 
-**Mac (beta):** install Python 3 from [python.org](https://www.python.org/downloads/), which already includes the window toolkit (Homebrew's Python needs `brew install python-tk`). Download this repository, keep the folder outside Desktop, Documents and Downloads (macOS restricts programs there), and in the Terminal, inside the folder:
+**Mac (beta):** install Python 3 from [python.org](https://www.python.org/downloads/), which already includes the window toolkit (Homebrew's Python needs `brew install python-tk`). For the album art, run `python3 -m pip install pillow` once. Download this repository, keep the folder outside Desktop, Documents and Downloads (macOS restricts programs there), and in the Terminal, inside the folder:
 
 ```
 python3 miniapps/companheiro/companheiro.py
@@ -43,6 +44,8 @@ sudo apt install python3-tk python3-pil libsecret-tools
 ```
 
 Then, inside the folder of this repository, run `python3 miniapps/companheiro/companheiro.py`.
+
+On Mac, the first time music plays, macOS asks whether the program may control Spotify or Music: allow it. You can change that later in System Settings, Privacy & Security, Automation.
 
 On Mac and Linux, closing the window minimizes it; use **Sair** (Quit) to stop. If you update or remove Python, click **Configure hooks** again, because the Claude hook keeps its path.
 
@@ -95,13 +98,15 @@ Tudo roda no seu PC e só conversa com o relógio na rede local.
 
 **Antes, no relógio:** abra o painel, entre na *Loja de miniapps* e instale **Música** e **Uso de IA**. Sem eles, o relógio não tem tela para mostrar os dados. A música precisa do firmware 1.27.0.
 
-Roda no Windows e, em beta, no Mac e no Linux. No Mac e no Linux, por enquanto, só o Uso de IA; a música vem depois.
+Roda no Windows e, em beta, no Mac e no Linux. No Mac, a música vem do Spotify e do app Música, e a capa aparece só com o app Música. No Linux, funciona com qualquer player que use MPRIS (Spotify, navegadores, VLC), e a capa aparece quando o player a guarda no computador.
 
 **Windows, pelo Python:** baixe este repositório, deixe a pasta num lugar fixo (o hook do Claude aponta para ela), rode uma vez `pip install pillow==12.3.0` e dê duplo clique em `miniapps/companheiro/Abrir SmallTV.vbs`. O guia completo está em [miniapps/companheiro/README.md](miniapps/companheiro/README.md).
 
-**Mac (beta):** instale o Python 3 de [python.org](https://www.python.org/downloads/), que já traz a parte da janela (o do Homebrew precisa de `brew install python-tk`). Baixe este repositório, deixe a pasta fora da Mesa, de Documentos e de Downloads (o macOS restringe programas ali) e, no Terminal, dentro da pasta, rode `python3 miniapps/companheiro/companheiro.py`.
+**Mac (beta):** instale o Python 3 de [python.org](https://www.python.org/downloads/), que já traz a parte da janela (o do Homebrew precisa de `brew install python-tk`). Para as capas, rode uma vez `python3 -m pip install pillow`. Baixe este repositório, deixe a pasta fora da Mesa, de Documentos e de Downloads (o macOS restringe programas ali) e, no Terminal, dentro da pasta, rode `python3 miniapps/companheiro/companheiro.py`.
 
 **Linux (beta):** no Debian e no Ubuntu, rode uma vez `sudo apt install python3-tk python3-pil libsecret-tools`. Depois, dentro da pasta deste repositório, `python3 miniapps/companheiro/companheiro.py`.
+
+No Mac, na primeira música, o sistema pergunta se o programa pode controlar o Spotify ou o Música: permita. Dá para mudar depois em Ajustes do Sistema, Privacidade e Segurança, Automação.
 
 No Mac e no Linux, fechar a janela minimiza; para encerrar, use **Sair**. Se trocar ou remover o Python, clique de novo em **Configurar hooks**, porque o hook do Claude guarda o caminho dele.
 

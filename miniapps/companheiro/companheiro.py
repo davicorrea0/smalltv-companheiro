@@ -69,10 +69,13 @@ def _executar_ver():
     m._musica_mod, m._tokensmall_mod = motor.carregar_modulos()
     ia = m._tokensmall_mod.coletar(int(__import__("time").time()))
     mus_dados = {}
-    if os.name == "nt":
+    if m.tem_musica:
         try:
-            with m._musica_mod.LeitorWindows() as leitor:
+            leitor = m._leitor_factory("", "")
+            try:
                 mus_dados = leitor.ler(com_capa=False)
+            finally:
+                leitor.close()
         except Exception as err:
             mus_dados = {"erro": str(err)}
     saida = {

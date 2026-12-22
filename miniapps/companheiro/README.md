@@ -1,6 +1,6 @@
 # SmallTV Companheiro (Spotify/Música + IAs num só lugar)
 
-Aplicativo leve para Windows que junta o player de **Música (`musica`)** e o uso de **IAs (`tokensmall`)** numa janelinha simples com ícone na bandeja do Windows, **sem precisar abrir terminal** nem configurar variáveis de ambiente na mão.
+Aplicativo leve para Windows (e, em beta, Mac e Linux) que junta o player de **Música (`musica`)** e o uso de **IAs (`tokensmall`)** numa janelinha simples, com ícone na bandeja no Windows, **sem precisar abrir terminal** nem configurar variáveis de ambiente na mão.
 
 ## Antes: instale os miniapps no relógio
 
@@ -22,7 +22,7 @@ Deixe a pasta num lugar fixo: o hook do Claude aponta para ela.
    - Clique em **Testar conexão** para confirmar relógio e chave.
    - Escolha o estilo da tela de música (**Música Vidro**, **Música** ou **Música Miniplayer**) e, se quiser, filtre para **Somente Spotify**.
    - Na parte de **Uso de IA**, clique em **Configurar hooks** para habilitar o `statusLine` do Claude CLI e do Antigravity CLI. Antes de mudar qualquer coisa, a janela mostra o `statusLine` que você já tem e pede confirmação; uma cópia de cada arquivo fica guardada (`.bak-tokensmall`) e **Restaurar hooks** devolve só o `statusLine` ao que era; as outras configurações ficam como estão.
-4. Ao fechar no **X**, o app continua rodando silencioso na **bandeja do Windows** (ao lado do relógio do sistema). Clique com o botão direito no ícone do tomate para pausar/retomar Música ou IAs, trocar o estilo de capa, atualizar na hora ou abrir a janela de novo.
+4. No Windows, ao fechar no **X**, o app continua rodando silencioso na **bandeja do Windows** (ao lado do relógio do sistema). Clique com o botão direito no ícone do tomate para pausar/retomar Música ou IAs, trocar o estilo de capa, atualizar na hora ou abrir a janela de novo.
 
 ### Mac e Linux (beta)
 Rode `python3 miniapps/companheiro/companheiro.py` no terminal, dentro da pasta do repositório. O que instalar antes está no [README principal](../../README.md#português). A chave fica no Keychain (Mac) ou no chaveiro do Linux, por `secret-tool`. Sem ícone na bandeja: fechar a janela minimiza, e **Sair** encerra.

@@ -21,6 +21,7 @@ if AQUI not in sys.path:
 import bandeja
 import config_comp
 import credenciais
+import leitores
 import motor
 import sistema
 
@@ -683,6 +684,167 @@ class TestMacELinux(unittest.TestCase):
             credenciais._apagar_cofre(alvo)
         credenciais.esquecer_cache()
         self.assertEqual(credenciais.ler_chave(alvo, aceitar_env=False), (None, "ausente"))
+
+
+# Player de mentira num D-Bus de verdade: python3 -c PLAYER nome titulo estado capa
+_PLAYER = """
+import sys
+from gi.repository import Gio, GLib
+nome, titulo, estado, capa = sys.argv[1:]
+xml = "<node><interface name='org.mpris.MediaPlayer2.Player'>" + "".join(
+    "<property name='%s' type='%s' access='read'/>" % p
+    for p in (("PlaybackStatus", "s"), ("Metadata", "a{sv}"), ("Position", "x"))) + "</interface></node>"
+V = GLib.Variant
+props = {"PlaybackStatus": V("s", estado), "Position": V("x", 42500000), "Metadata": V("a{sv}", {
+    "xesam:title": V("s", titulo), "xesam:artist": V("as", ["Legião Urbana", "Outra"]),
+    "mpris:length": V("x", 210000000), "mpris:artUrl": V("s", capa)})}
+def pronto(con, n):
+    print("pronto", flush=True)
+def bus(con, n):
+    con.register_object("/org/mpris/MediaPlayer2", Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0],
+                        None, lambda c, s, o, i, p: props[p], None)
+Gio.bus_own_name(Gio.BusType.SESSION, "org.mpris.MediaPlayer2." + nome, 0, bus, pronto, lambda c, n: sys.exit(3))
+GLib.MainLoop().run()
+"""
+
+
+class TestLeitores(unittest.TestCase):
+    def _mac(self, respostas, abertos=("Spotify", "Music")):
+        """respostas: app -> (codigo, stdout, stderr) do osascript, ou uma excecao."""
+        self.chamadas = []
+
+        def rodar(args, prazo):
+            self.chamadas.append(args)
+            if args[0].endswith("pgrep"):
+                return subprocess.CompletedProcess(args, 0 if args[-1] in abertos else 1, b"", b"")
+            roteiro = args[-1]
+            app = "capa" if "raw data" in roteiro else "Spotify" if '"Spotify"' in roteiro else "Music"
+            r = respostas[app]
+            if isinstance(r, Exception):
+                raise r
+            return subprocess.CompletedProcess(args, r[0], r[1].encode(), r[2].encode())
+
+        p = mock.patch.object(leitores, "_rodar", rodar)
+        p.start()
+        self.addCleanup(p.stop)
+        return leitores.LeitorMac()
+
+    def test_mac_le_quem_esta_tocando(self):
+        spo = "paused\x1fPausada\x1fA\x1f200000\x1f10\n"
+        mus = "playing\x1fTempo, Perdido\x1fLegião Urbana\x1f210\x1f42\n"
+        leitor = self._mac({"Spotify": (0, spo, ""), "Music": (0, mus, ""), "capa": (0, "«data tdta%s»\n" % _png_minimo().hex().upper(), "")})
+        d = leitor.ler(com_capa=True)
+        self.assertEqual((d["app"], d["estado"], d["titulo"], d["artista"], d["pos"], d["dur"], d["thumb_bytes"]),
+                         ("Music", "PLAY", "Tempo, Perdido", "Legião Urbana", 42, 210, _png_minimo()))
+        leitor.filtro_app = "spotify"
+        d = leitor.ler(com_capa=True)
+        self.assertEqual((d["app"], d["estado"], d["dur"], d["pos"], d["thumb_bytes"]), ("Spotify", "PAUSE", 200, 10, None))
+
+    def test_capa_ruim_nao_segura_o_titulo(self):
+        """SVG ou arquivo cortado: o título chega ao relógio, sem capa."""
+        for ruim in (b"<svg xmlns='http://www.w3.org/2000/svg'/>", _png_minimo()[:40]):
+            with self.subTest(ruim=ruim[:5]), _ServidorWatchMock() as srv:
+                capa = (0, "«data tdta%s»\n" % ruim.hex(), "")
+                leitor = self._mac({"Music": (0, "playing\x1fT\x1fA\x1f9\x1f1\n", ""), "capa": capa}, abertos=("Music",))
+                eng = motor.MotorCompanheiro(cfg=dict(config_comp.CONFIG_PADRAO, relogio=srv.host),
+                                             leitor_factory=lambda app, ign: leitor, chave_fn=lambda: (CHAVE_FALSA_LOWER, "teste"))
+                est = {"faixa": None, "tem_capa": False, "ultimo": None, "mostrou": False, "proxima_tentativa": 0}
+                eng.executar_passo_musica([None], est)
+                envios = [(p, c) for m, p, _, c in srv.requisicoes if m == "POST"]
+                self.assertFalse([p for p, _ in envios if "image" in p])
+                self.assertEqual([json.loads(c)["values"]["mu_tit"] for p, c in envios if p == "/api/apps/data"], ["T"])
+
+    def test_mac_nao_abre_player_fechado(self):
+        leitor = self._mac({}, abertos=())
+        self.assertEqual(leitor.ler()["estado"], "")
+        self.assertFalse([c for c in self.chamadas if "osascript" in c[0]])
+
+    def test_mac_sem_permissao_explica_o_que_fazer(self):
+        neg = (1, "", "execution error: Not authorized to send Apple events to Spotify. (-1743)")
+        with self.assertRaisesRegex(leitores.FalhaLeitura, "Automação"):
+            self._mac({"Spotify": neg}, abertos=("Spotify",)).ler()
+        with self.assertRaisesRegex(leitores.FalhaLeitura, "permissão"):
+            self._mac({"Spotify": subprocess.TimeoutExpired("x", 1)}, abertos=("Spotify",)).ler()
+        # um player que falha não esconde o outro
+        d = self._mac({"Spotify": neg, "Music": (0, "playing\x1fT\x1fA\x1f9\x1f1\n", "")}).ler()
+        self.assertEqual(d["titulo"], "T")
+
+    def test_mac_consulta_pouco_e_a_posicao_anda(self):
+        leitor = self._mac({"Spotify": (0, "playing\x1fT\x1fA\x1f200000\x1f10\n", "")}, abertos=("Spotify",))
+        with mock.patch.object(leitores.time, "monotonic", side_effect=[100.0, 100.0, 101.5, 103.0, 103.0]):
+            self.assertEqual([leitor.ler()["pos"] for _ in range(3)], [10, 11, 10])
+        self.assertEqual(sum("osascript" in c[0] for c in self.chamadas), 2)
+
+    @unittest.skipUnless(sys.platform == "darwin", "AppleScript só existe no Mac")
+    def test_mac_roteiros_compilam_e_player_fechado_nao_abre(self):
+        with tempfile.TemporaryDirectory() as td:
+            for i, roteiro in enumerate((leitores._ROTEIRO % {"app": "Music"}, leitores._ROTEIRO_CAPA)):
+                r = subprocess.run(["/usr/bin/osacompile", "-o", f"{td}/{i}.scpt", "-e", roteiro], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(leitores.LeitorMac()._osascript("Music", leitores._ROTEIRO % {"app": "Music"}), "")
+        self.assertEqual(leitores.LeitorMac().ler(com_capa=True)["estado"], "")
+        self.assertNotEqual(subprocess.run(["/usr/bin/pgrep", "-x", "Music"], capture_output=True).returncode, 0)
+
+    def test_capa_local_so_de_arquivo_comum(self):
+        import pathlib
+        with tempfile.TemporaryDirectory() as td:
+            arq = pathlib.Path(td, "capa à.png")
+            arq.write_bytes(b"imagem")
+            if os.name != "nt":
+                self.assertEqual(leitores._arquivo_da_capa(arq.as_uri()), b"imagem")
+                self.assertIsNone(leitores._arquivo_da_capa("file://outra-maquina" + str(arq)))
+                os.mkfifo(td + "/fifo")
+                inicio = time.monotonic()
+                self.assertIsNone(leitores._arquivo_da_capa(f"file://{td}/fifo"))
+                self.assertLess(time.monotonic() - inicio, 1, "a leitura ficou presa no FIFO")
+                with mock.patch.object(leitores, "MAX_CAPA", 3):
+                    self.assertIsNone(leitores._arquivo_da_capa(arq.as_uri()))
+            for url in ("https://i.scdn.co/image/x", "", "file:///nao/existe", "data:,x"):
+                self.assertIsNone(leitores._arquivo_da_capa(url))
+
+    @unittest.skipUnless(sys.platform == "linux", "MPRIS só no Linux")
+    def test_linux_player_real_no_dbus_ate_o_relogio(self):
+        py = "/usr/bin/python3"  # o gi vem do sistema, não do Python do CI
+        if not os.environ.get("DBUS_SESSION_BUS_ADDRESS") or subprocess.run([py, "-c", "import gi"], capture_output=True).returncode:
+            if os.environ.get("CI"):
+                self.fail("o CI precisa de dbus-run-session e python3-gi")
+            self.skipTest("sem D-Bus de sessão ou python3-gi")
+        procs = []
+        self.addCleanup(lambda: [(p.kill(), p.wait(), p.stdout.close()) for p in procs])
+
+        def player(*args):
+            p = subprocess.Popen([py, "-c", _PLAYER, *args], stdout=subprocess.PIPE, text=True)
+            procs.append(p)
+            self.assertEqual(p.stdout.readline().strip(), "pronto")
+            return p
+
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"SMALLTV_COMPANHEIRO_DIR": td}):
+            with open(td + "/capa.png", "wb") as f:
+                f.write(_png_minimo())
+            self.assertEqual(leitores.LeitorLinux().ler()["estado"], "")
+            player("spotify", "Pausada", "Paused", "https://i.scdn.co/image/x")
+            toca = player("firefox.instance_1_23", "Tempo Perdido", "Playing", f"file://{td}/capa.png")
+            leitor = leitores.LeitorLinux()
+            d = leitor.ler(com_capa=True)
+            self.assertEqual((d["app"], d["estado"], d["titulo"], d["artista"], d["pos"], d["dur"]),
+                             ("firefox", "PLAY", "Tempo Perdido", "Legião Urbana, Outra", 42, 210))
+            self.assertEqual(d["thumb_bytes"], _png_minimo())
+            leitor.filtro_app = "spotify"
+            self.assertEqual((leitor.ler()["titulo"], leitor.ler()["estado"]), ("Pausada", "PAUSE"))
+            with _ServidorWatchMock() as srv:
+                eng = motor.MotorCompanheiro(cfg=dict(config_comp.CONFIG_PADRAO, relogio=srv.host),
+                                             chave_fn=lambda: (CHAVE_FALSA_LOWER, "teste"))
+                self.assertTrue(eng.tem_musica)
+                ref, est = [None], {"faixa": None, "tem_capa": False, "ultimo": None, "mostrou": False, "proxima_tentativa": 0}
+                eng.executar_passo_musica(ref, est)
+                self.assertIsInstance(ref[0], leitores.LeitorLinux)
+                envios = [(p, c) for m, p, _, c in srv.requisicoes if m == "POST"]
+                self.assertTrue(any("image" in p for p, _ in envios), "a capa local não foi enviada")
+                valores = [json.loads(c)["values"] for p, c in envios if p == "/api/apps/data"]
+                self.assertEqual((valores[0]["mu_st"], valores[0]["mu_tit"]), ("PLAY", "Tempo Perdido"))
+            toca.kill()
+            toca.wait()
+            self.assertEqual(leitores.LeitorLinux().ler()["titulo"], "Pausada")
 
 
 class TestBandejaUIEPrivacidade(unittest.TestCase):

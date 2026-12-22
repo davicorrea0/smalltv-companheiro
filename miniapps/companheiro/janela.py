@@ -29,7 +29,7 @@ CLAUDE = "#D97757"
 CODEX = "#979CFF"
 AGY = "#5486EA"
 
-PRESET_TODOS = f"Qualquer player do {sistema.NOME}"
+PRESET_TODOS = "Spotify ou app Música" if sistema.MAC else f"Qualquer player do {sistema.NOME}"
 PRESET_SPOTIFY = "Somente Spotify"
 PRESET_CUSTOM = "Personalizado"
 
@@ -246,7 +246,7 @@ class JanelaCompanheiro:
         self._quebrar_linha(self.lbl_teste).pack(fill="x", pady=(4, 0))
 
         # Card 2: Musica
-        c2 = self._card(self.root, f"Música (Spotify e players do {sistema.NOME})", cor_titulo=GREEN)
+        c2 = self._card(self.root, "Música (Spotify e app Música)" if sistema.MAC else f"Música (Spotify e players do {sistema.NOME})", cor_titulo=GREEN)
         r_m1 = tk.Frame(c2, bg=CARD)
         r_m1.pack(fill="x", pady=(0, 6))
         tk.Checkbutton(

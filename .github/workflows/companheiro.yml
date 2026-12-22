@@ -1,4 +1,4 @@
-# Testes (cópia do oficial sem edição, musica, tokensmall e o painel) e empacotamento do SmallTV-Companheiro.exe.
+# Testes (cópia do oficial sem edição, musica, tokensmall e o painel) nos três sistemas e empacotamento do .exe.
 name: companheiro
 
 on:
@@ -11,6 +11,69 @@ permissions:
   contents: read
 
 jobs:
+  mac-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - run: python -m pip install pillow==12.3.0
+
+      - name: Chaveiro do GNOME e tela virtual
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends gnome-keyring libsecret-tools xvfb dbus-daemon
+
+      # chaveiro só deste teste, vazio, com senha fixa: não guarda nada de ninguém
+      - name: Keychain temporario
+        if: runner.os == 'macOS'
+        run: |
+          security create-keychain -p ci "$RUNNER_TEMP/teste.keychain-db"
+          security default-keychain -s "$RUNNER_TEMP/teste.keychain-db"
+          security list-keychains -d user -s "$RUNNER_TEMP/teste.keychain-db"
+          security unlock-keychain -p ci "$RUNNER_TEMP/teste.keychain-db"
+
+      - name: Testes dos companheiros Python
+        run: |
+          python -I miniapps/test_origem.py
+          python -I miniapps/musica/test_musica.py
+          python -I miniapps/tokensmall/test_tokensmall.py
+
+      - name: Testes do companheiro com o cofre e a janela reais (Linux)
+        if: runner.os == 'Linux'
+        env:
+          COFRE_REAL: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1200x1000x24" dbus-run-session -- bash -ec '
+            printf ci | gnome-keyring-daemon --unlock --components=secrets
+            python -I miniapps/companheiro/test_companheiro.py
+            python -I miniapps/companheiro/conferir_janela.py janela.png'
+
+      - name: Testes do companheiro com o cofre e a janela reais (Mac)
+        if: runner.os == 'macOS'
+        env:
+          COFRE_REAL: "1"
+        run: |
+          python -I miniapps/companheiro/test_companheiro.py
+          python -I miniapps/companheiro/conferir_janela.py janela.png
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: janela-${{ runner.os }}
+          path: janela.png
+          if-no-files-found: ignore
+          retention-days: 14
+
   windows:
     runs-on: windows-latest
     steps:

@@ -24,6 +24,9 @@ Deixe a pasta num lugar fixo: o hook do Claude aponta para ela.
    - Na parte de **Uso de IA**, clique em **Configurar hooks** para habilitar o `statusLine` do Claude CLI e do Antigravity CLI. Antes de mudar qualquer coisa, a janela mostra o `statusLine` que você já tem e pede confirmação; uma cópia de cada arquivo fica guardada (`.bak-tokensmall`) e **Restaurar hooks** devolve só o `statusLine` ao que era; as outras configurações ficam como estão.
 4. Ao fechar no **X**, o app continua rodando silencioso na **bandeja do Windows** (ao lado do relógio do sistema). Clique com o botão direito no ícone do tomate para pausar/retomar Música ou IAs, trocar o estilo de capa, atualizar na hora ou abrir a janela de novo.
 
+### Mac e Linux (beta)
+Rode `python3 miniapps/companheiro/companheiro.py` no terminal, dentro da pasta do repositório. O que instalar antes está no [README principal](../../README.md#português). A chave fica no Keychain (Mac) ou no chaveiro do Linux, por `secret-tool`. Sem ícone na bandeja: fechar a janela minimiza, e **Sair** encerra.
+
 ### Opção B: pasta com o executável (sem precisar de Python)
 Baixe o zip `SmallTV-Companheiro-windows` gerado pelo workflow [companheiro.yml](../../.github/workflows/companheiro.yml), extraia a pasta inteira num lugar fixo e abra o `SmallTV-Companheiro.exe`. Antes de trocar ou mover a pasta, saia do app pelo ícone da bandeja (o **X** só esconde a janela). Se mudar a pasta de lugar, clique de novo em **Configurar hooks** e refaça a opção de iniciar com o Windows: os dois guardam o caminho do executável.
 
@@ -45,7 +48,7 @@ python -I miniapps/companheiro/conferir_exe.py build/SmallTV-Companheiro/SmallTV
 | O `SmallTV Companheiro` faz | O `SmallTV Companheiro` NÃO faz |
 |---|---|
 | Guarda apenas preferências não sensíveis em `%LOCALAPPDATA%\SmallTV-Companheiro\config.json` | Gravar a chave do relógio em arquivo de configuração, atalho ou log |
-| Salva a chave de escrita no **Gerenciador de Credenciais do Windows** (`SmallTV-Pomodoro/companheiro`, ou usa `SMALLTV_CHAVE` / credencial legada do `tokensmall`) | Guardar senha do painel ou pedir login/cookies do Spotify |
+| Salva a chave de escrita no cofre do sistema: **Gerenciador de Credenciais do Windows**, **Keychain** ou **Secret Service** (`SmallTV-Pomodoro/companheiro`, ou usa `SMALLTV_CHAVE` / credencial legada do `tokensmall`) | Guardar senha do painel ou pedir login/cookies do Spotify |
 | Conversa só com IP privado local (`192.168.x.x`) ou `*.local`, sem proxy e sem seguir redirecionamento `3xx` | Enviar dados para a internet |
 | Lê uso de IA só de arquivos locais e comandos oficiais (`codex app-server`, `agy -p /usage`) conforme `tokensmall.py` | Ler arquivos de credenciais, cookies ou keychain de IAs |
 

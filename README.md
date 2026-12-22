@@ -1,11 +1,20 @@
 # SmallTV Companheiro
 
-A small Windows window and tray icon that feeds your [SmallTV Pomodoro](https://github.com/davicorrea0/smalltv-pomodoro) clock (Pomo Desk firmware on the GeekMagic SmallTV Ultra) with two things from your PC:
+A small window that feeds your [SmallTV Pomodoro](https://github.com/davicorrea0/smalltv-pomodoro) clock (Pomo Desk firmware on the GeekMagic SmallTV Ultra) with two things from your PC:
 
 - **Music:** what is playing (Spotify and other Windows media players), with the album cover.
 - **AI usage:** the 5 hour and weekly limits of Claude Code (terminal) and Codex, and the 5 hour limit of Antigravity CLI. Claude Desktop works too, but it updates only now and then.
 
-No terminal and no environment variables to set by hand. Everything runs on your PC and talks only to the clock on your local network.
+It runs on Windows, and in beta on Mac and Linux:
+
+| | Windows | Mac (beta) | Linux (beta) |
+|---|---|---|---|
+| AI usage | Yes | Yes | Yes |
+| Music | Yes | Not yet | Not yet |
+| Tray icon, start with the system | Yes | No, the window minimizes | No, the window minimizes |
+| Clock write key | Credential Manager | Keychain | Secret Service (GNOME Keyring, KWallet) |
+
+Everything runs on your PC and talks only to the clock on your local network.
 
 [Versão em português](#português)
 
@@ -13,18 +22,34 @@ No terminal and no environment variables to set by hand. Everything runs on your
 
 **First, on the clock:** open the panel, go to *Mini apps store* and install **Music** and **AI usage**. Without them the clock has no screen to show the data. Music needs firmware 1.27.0.
 
-**Option A, Python 3 (recommended for now):**
+**Windows, option A, Python 3 (recommended for now):**
 
 1. Clone or download this repository and keep the folder in a permanent place (the Claude hook points to it).
 2. Once: `pip install pillow==12.3.0` (only needed for album covers).
 3. Double click `miniapps/companheiro/Abrir SmallTV.vbs`.
 
-**Option B, no Python:** each build of the [companheiro workflow](.github/workflows/companheiro.yml) produces a `SmallTV-Companheiro-windows` zip as an Actions artifact. Unzip the whole folder to a permanent place (the hooks and the startup shortcut point to it) and open `SmallTV-Companheiro.exe`. The `.exe` is not digitally signed, so Windows SmartScreen and some antivirus programs may warn the first time. If you prefer not to allow it, use Option A: it runs the same open code.
+**Windows, option B, no Python:** each build of the [companheiro workflow](.github/workflows/companheiro.yml) produces a `SmallTV-Companheiro-windows` zip as an Actions artifact. Unzip the whole folder to a permanent place (the hooks and the startup shortcut point to it) and open `SmallTV-Companheiro.exe`. The `.exe` is not digitally signed, so Windows SmartScreen and some antivirus programs may warn the first time. If you prefer not to allow it, use Option A: it runs the same open code.
+
+**Mac (beta):** install Python 3 from [python.org](https://www.python.org/downloads/), which already includes the window toolkit (Homebrew's Python needs `brew install python-tk`). Download this repository, keep the folder outside Desktop, Documents and Downloads (macOS restricts programs there), and in the Terminal, inside the folder:
+
+```
+python3 miniapps/companheiro/companheiro.py
+```
+
+**Linux (beta):** on Debian and Ubuntu, once:
+
+```
+sudo apt install python3-tk python3-pil libsecret-tools
+```
+
+Then, inside the folder of this repository, run `python3 miniapps/companheiro/companheiro.py`.
+
+On Mac and Linux, closing the window minimizes it; use **Sair** (Quit) to stop. If you update or remove Python, click **Configure hooks** again, because the Claude hook keeps its path.
 
 Then, in the window:
 
 1. Type the clock address (`192.168.x.x` or `smalltv.local`).
-2. On the clock panel, open *Miniapps → Home Assistant*, create the write key and paste it in **Save key**. The key goes to the Windows Credential Manager, never to a file.
+2. On the clock panel, open *Miniapps → Home Assistant*, create the write key and paste it in **Save key**. The key goes to the system's credential store, never to a file.
 3. Click **Test connection**.
 4. For Claude and Antigravity, **Configure hooks** shows your current `statusLine` and asks before changing anything. A backup is kept, and **Restore hooks** brings it back.
 
@@ -36,7 +61,7 @@ Full guide: [miniapps/companheiro/README.md](miniapps/companheiro/README.md) (in
 |---|---|
 | Reads AI limits from local files the tools already write (`statusLine`, Codex sessions, Claude Desktop usage history) | Open login files, `auth.json`, `.credentials.json`, cookies or keychain |
 | Sends short numbers and texts to a private IP or `.local` name, without proxy and without following redirects | Send anything to the internet |
-| Keeps the clock write key in the Windows Credential Manager | Store the key or the panel password in files or logs |
+| Keeps the clock write key in the system's credential store (Credential Manager, Keychain or Secret Service) | Store the key or the panel password in files or logs |
 
 ## Where the code comes from
 
@@ -61,7 +86,7 @@ GPL-3.0, the same as the official repository, from which `tokensmall` and `music
 
 ## Português
 
-O SmallTV Companheiro é uma janela com ícone na bandeja do Windows que leva ao relógio [SmallTV Pomodoro](https://github.com/davicorrea0/smalltv-pomodoro) duas coisas do seu PC:
+O SmallTV Companheiro é uma janela que leva ao relógio [SmallTV Pomodoro](https://github.com/davicorrea0/smalltv-pomodoro) duas coisas do seu PC:
 
 - **Música:** o que está tocando, com a capa.
 - **Uso de IA:** os limites de 5 h e da semana do Claude Code (terminal) e do Codex, e o de 5 h do Antigravity CLI. O Claude Desktop também funciona, mas atualiza só de vez em quando.
@@ -70,8 +95,16 @@ Tudo roda no seu PC e só conversa com o relógio na rede local.
 
 **Antes, no relógio:** abra o painel, entre na *Loja de miniapps* e instale **Música** e **Uso de IA**. Sem eles, o relógio não tem tela para mostrar os dados. A música precisa do firmware 1.27.0.
 
-**Instalar pelo Python:** baixe este repositório, deixe a pasta num lugar fixo (o hook do Claude aponta para ela), rode uma vez `pip install pillow==12.3.0` e dê duplo clique em `miniapps/companheiro/Abrir SmallTV.vbs`. O guia completo está em [miniapps/companheiro/README.md](miniapps/companheiro/README.md).
+Roda no Windows e, em beta, no Mac e no Linux. No Mac e no Linux, por enquanto, só o Uso de IA; a música vem depois.
 
-**Sem Python:** cada build do workflow gera um zip `SmallTV-Companheiro-windows` como artifact. Extraia a pasta inteira num lugar fixo (os hooks e o atalho de início apontam para ela) e abra o `SmallTV-Companheiro.exe`. Ele não tem assinatura digital, e o SmartScreen pode avisar na primeira vez.
+**Windows, pelo Python:** baixe este repositório, deixe a pasta num lugar fixo (o hook do Claude aponta para ela), rode uma vez `pip install pillow==12.3.0` e dê duplo clique em `miniapps/companheiro/Abrir SmallTV.vbs`. O guia completo está em [miniapps/companheiro/README.md](miniapps/companheiro/README.md).
+
+**Mac (beta):** instale o Python 3 de [python.org](https://www.python.org/downloads/), que já traz a parte da janela (o do Homebrew precisa de `brew install python-tk`). Baixe este repositório, deixe a pasta fora da Mesa, de Documentos e de Downloads (o macOS restringe programas ali) e, no Terminal, dentro da pasta, rode `python3 miniapps/companheiro/companheiro.py`.
+
+**Linux (beta):** no Debian e no Ubuntu, rode uma vez `sudo apt install python3-tk python3-pil libsecret-tools`. Depois, dentro da pasta deste repositório, `python3 miniapps/companheiro/companheiro.py`.
+
+No Mac e no Linux, fechar a janela minimiza; para encerrar, use **Sair**. Se trocar ou remover o Python, clique de novo em **Configurar hooks**, porque o hook do Claude guarda o caminho dele.
+
+**Windows, sem Python:** cada build do workflow gera um zip `SmallTV-Companheiro-windows` como artifact. Extraia a pasta inteira num lugar fixo (os hooks e o atalho de início apontam para ela) e abra o `SmallTV-Companheiro.exe`. Ele não tem assinatura digital, e o SmartScreen pode avisar na primeira vez.
 
 O `tokensmall` e o `musica` são cópias exatas do repositório oficial, no commit anotado em `miniapps/ORIGEM.txt`. Correções nesses dois vão primeiro ao oficial e depois voltam para cá pelo `sincronizar.py`.

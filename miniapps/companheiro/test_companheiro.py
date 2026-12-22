@@ -866,7 +866,7 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
             app.root.update()
             app._ajustar_tamanho()
         app.root.update()
-        self.assertLessEqual(app.root.winfo_reqheight(), max(app.root.winfo_height(), app.root.winfo_screenheight() - 80))
+        self.assertGreaterEqual(app.root.winfo_height(), min(app.root.winfo_reqheight(), app.root.winfo_screenheight() - 80))
         baixa = app.root.winfo_reqheight() > app.root.winfo_height()  # tela menor que o conteúdo: só o rodapé é garantido
         for w in _todos(app.root):
             if w.winfo_class() in ("Label", "Button", "Checkbutton", "Radiobutton") and w.winfo_viewable():

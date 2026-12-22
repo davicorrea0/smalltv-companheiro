@@ -3,7 +3,7 @@
 A small Windows window and tray icon that feeds your [SmallTV Pomodoro](https://github.com/davicorrea0/smalltv-pomodoro) clock (Pomo Desk firmware on the GeekMagic SmallTV Ultra) with two things from your PC:
 
 - **Music:** what is playing (Spotify and other Windows media players), with the album cover.
-- **AI usage:** the 5 hour and weekly limits of Claude, Codex and Antigravity, shown on the clock.
+- **AI usage:** the 5 hour and weekly limits of Claude Code (terminal) and Codex, and the 5 hour limit of Antigravity CLI. Claude Desktop works too, but it updates only now and then.
 
 No terminal and no environment variables to set by hand. Everything runs on your PC and talks only to the clock on your local network.
 
@@ -11,9 +11,11 @@ No terminal and no environment variables to set by hand. Everything runs on your
 
 ## Install
 
+**First, on the clock:** open the panel, go to *Mini apps store* and install **Music** and **AI usage**. Without them the clock has no screen to show the data. Music needs firmware 1.27.0.
+
 **Option A, Python 3 (recommended for now):**
 
-1. Clone or download this repository.
+1. Clone or download this repository and keep the folder in a permanent place (the Claude hook points to it).
 2. Once: `pip install pillow==12.3.0` (only needed for album covers).
 3. Double click `miniapps/companheiro/Abrir SmallTV.vbs`.
 
@@ -62,11 +64,13 @@ GPL-3.0, the same as the official repository, from which `tokensmall` and `music
 O SmallTV Companheiro é uma janela com ícone na bandeja do Windows que leva ao relógio [SmallTV Pomodoro](https://github.com/davicorrea0/smalltv-pomodoro) duas coisas do seu PC:
 
 - **Música:** o que está tocando, com a capa.
-- **Uso de IA:** os limites de 5 h e da semana do Claude, do Codex e do Antigravity.
+- **Uso de IA:** os limites de 5 h e da semana do Claude Code (terminal) e do Codex, e o de 5 h do Antigravity CLI. O Claude Desktop também funciona, mas atualiza só de vez em quando.
 
 Tudo roda no seu PC e só conversa com o relógio na rede local.
 
-**Instalar pelo Python:** baixe este repositório, rode uma vez `pip install pillow==12.3.0` e dê duplo clique em `miniapps/companheiro/Abrir SmallTV.vbs`. O guia completo está em [miniapps/companheiro/README.md](miniapps/companheiro/README.md).
+**Antes, no relógio:** abra o painel, entre na *Loja de miniapps* e instale **Música** e **Uso de IA**. Sem eles, o relógio não tem tela para mostrar os dados. A música precisa do firmware 1.27.0.
+
+**Instalar pelo Python:** baixe este repositório, deixe a pasta num lugar fixo (o hook do Claude aponta para ela), rode uma vez `pip install pillow==12.3.0` e dê duplo clique em `miniapps/companheiro/Abrir SmallTV.vbs`. O guia completo está em [miniapps/companheiro/README.md](miniapps/companheiro/README.md).
 
 **Sem Python:** cada build do workflow gera um zip `SmallTV-Companheiro-windows` como artifact. Extraia a pasta inteira num lugar fixo (os hooks e o atalho de início apontam para ela) e abra o `SmallTV-Companheiro.exe`. Ele não tem assinatura digital, e o SmartScreen pode avisar na primeira vez.
 

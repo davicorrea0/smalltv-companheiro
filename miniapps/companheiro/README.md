@@ -2,9 +2,15 @@
 
 Aplicativo leve para Windows que junta o player de **Música (`musica`)** e o uso de **IAs (`tokensmall`)** numa janelinha simples com ícone na bandeja do Windows, **sem precisar abrir terminal** nem configurar variáveis de ambiente na mão.
 
+## Antes: instale os miniapps no relógio
+
+No painel do relógio, entre em **Miniapps → Loja de miniapps** e instale **Música** e **Uso de IA**. Sem eles, o companheiro envia os dados, mas o relógio não tem tela para mostrar. A música precisa do firmware 1.27.0.
+
 ## Como usar (2 cliques)
 
 ### Opção A: usando o repositório direto (com Python 3)
+Deixe a pasta num lugar fixo: o hook do Claude aponta para ela.
+
 1. Se ainda não instalou o Pillow (para enviar capas do Spotify), rode uma vez só:
    ```powershell
    pip install pillow

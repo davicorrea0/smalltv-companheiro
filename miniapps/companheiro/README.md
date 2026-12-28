@@ -28,7 +28,11 @@ Deixe a pasta num lugar fixo: o hook do Claude aponta para ela.
 Rode `python3 miniapps/companheiro/companheiro.py` no terminal, dentro da pasta do repositório. O que instalar antes está no [README principal](../../README.md#português). A chave fica no Keychain (Mac) ou no chaveiro do Linux, por `secret-tool`. Sem ícone na bandeja: fechar a janela minimiza, e **Sair** encerra.
 
 ### Opção B: pasta com o executável (sem precisar de Python)
-Baixe o zip `SmallTV-Companheiro-windows` gerado pelo workflow [companheiro.yml](../../.github/workflows/companheiro.yml), extraia a pasta inteira num lugar fixo e abra o `SmallTV-Companheiro.exe`. Antes de trocar ou mover a pasta, saia do app pelo ícone da bandeja (o **X** só esconde a janela). Se mudar a pasta de lugar, clique de novo em **Configurar hooks** e refaça a opção de iniciar com o Windows: os dois guardam o caminho do executável.
+Baixe o zip em [Releases](https://github.com/davicorrea0/smalltv-companheiro/releases), extraia a pasta inteira num lugar fixo e abra o `SmallTV-Companheiro.exe`.
+
+**Para atualizar:** saia do app pelo ícone da bandeja (o **X** só esconde a janela), feche o Claude Code e o Antigravity, que chamam o executável, apague a pasta antiga e extraia a nova no mesmo lugar. As preferências e a chave ficam fora da pasta e continuam valendo.
+
+Se mudar a pasta de lugar, clique de novo em **Configurar hooks** e refaça a opção de iniciar com o Windows: os dois guardam o caminho do executável.
 
 É uma pasta, e não um arquivo só, porque o Claude Code chama o executável a cada mensagem: em pasta ele responde em menos de meio segundo, e o arquivo único levava cerca de 4.
 

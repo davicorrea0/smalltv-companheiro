@@ -93,12 +93,15 @@ _PAL_TOMATE = {
 }
 
 
+def tomate_rgba():
+    """O tomate 16x16 RGBA, sem o indicador."""
+    return [[(0, 0, 0, 0) if ch == "." else _PAL_TOMATE[ch] for ch in linha] for linha in _TOMATE_16]
+
+
 def pixels_tomate_rgba(estado="OK_MUSICA"):
     """Gera grade 16x16 RGBA do icone do Tomate com indicador de status no canto."""
     cor_dot = CORES_ESTADO.get((estado or "OK_MUSICA").upper(), CORES_ESTADO["OK_MUSICA"])
-    grade = []
-    for linha in _TOMATE_16:
-        grade.append([(0, 0, 0, 0) if ch == "." else _PAL_TOMATE[ch] for ch in linha])
+    grade = tomate_rgba()
     for dy in range(4):
         for dx in range(4):
             y, x = 12 + dy, 12 + dx

@@ -45,16 +45,16 @@ sudo apt install python3-tk python3-pil libsecret-tools
 
 Then, inside the folder of this repository, run `python3 miniapps/companheiro/companheiro.py`.
 
-On Mac, the first time music plays, macOS asks whether the program may control Spotify or Music: allow it. You can change that later in System Settings, Privacy & Security, Automation.
+On Mac, macOS may ask two things; allow both. **Local network**: without it, the program cannot find the clock. **Controlling Spotify or Music**: asked the first time music plays. You can change them later in System Settings, Privacy & Security, under Local Network and Automation.
 
-On Mac and Linux, closing the window minimizes it; use **Sair** (Quit) to stop. If you update or remove Python, click **Configure hooks** again, because the Claude hook keeps its path.
+On Mac and Linux, closing the window minimizes it; use **Sair** (Quit) to stop. If you update or remove Python, click **Configurar hooks** (Set up hooks) again, because the Claude hook keeps its path.
 
 Then, in the window:
 
 1. Type the clock address (`192.168.x.x` or `smalltv.local`).
-2. On the clock panel, open *Miniapps → Home Assistant*, create the write key and paste it in **Save key**. The key goes to the system's credential store, never to a file.
-3. Click **Test connection**.
-4. For Claude and Antigravity, **Configure hooks** shows your current `statusLine` and asks before changing anything. A backup is kept, and **Restore hooks** brings it back.
+2. On the clock panel, open *Miniapps → Home Assistant*, create the write key, paste it in the **Chave** field and click **Salvar** (Save). The key goes to the system's credential store, never to a file.
+3. Click **Testar** (Test). Once the key is saved, these fields are behind **Configurar** (Set up).
+4. For Claude and Antigravity, **Configurar hooks** (Set up hooks) shows your current `statusLine` and asks before changing anything. A backup is kept, and **Restaurar hooks** (Restore) brings it back.
 
 Full guide: [miniapps/companheiro/README.md](miniapps/companheiro/README.md) (in Portuguese).
 
@@ -106,7 +106,7 @@ Roda no Windows e, em beta, no Mac e no Linux. No Mac, a música vem do Spotify 
 
 **Linux (beta):** no Debian e no Ubuntu, rode uma vez `sudo apt install python3-tk python3-pil libsecret-tools`. Depois, dentro da pasta deste repositório, `python3 miniapps/companheiro/companheiro.py`.
 
-No Mac, na primeira música, o sistema pergunta se o programa pode controlar o Spotify ou o Música: permita. Dá para mudar depois em Ajustes do Sistema, Privacidade e Segurança, Automação.
+No Mac, o sistema pode pedir duas permissões; aceite as duas. **Rede local**: sem ela, o programa não encontra o relógio. **Controlar o Spotify ou o Música**: aparece na primeira música. Dá para mudar depois em Ajustes do Sistema, Privacidade e Segurança, em Rede Local e em Automação.
 
 No Mac e no Linux, fechar a janela minimiza; para encerrar, use **Sair**. Se trocar ou remover o Python, clique de novo em **Configurar hooks**, porque o hook do Claude guarda o caminho dele.
 

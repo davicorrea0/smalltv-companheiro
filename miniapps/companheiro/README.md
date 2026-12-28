@@ -18,9 +18,9 @@ Deixe a pasta num lugar fixo: o hook do Claude aponta para ela.
 2. Dê **duplo clique** em [`Abrir SmallTV.vbs`](Abrir%20SmallTV.vbs) (ou [`Abrir SmallTV.bat`](Abrir%20SmallTV.bat)).
 3. Na janela que abrir:
    - Informe o IP do relógio (ex.: `192.168.1.50`) ou `smalltv.local`.
-   - No painel do relógio, entre em **Miniapps → Home Assistant → Criar chave**, copie a chave de 32 caracteres e clique em **Salvar chave**.
-   - Clique em **Testar conexão** para confirmar relógio e chave.
-   - Escolha o estilo da tela de música (**Música Vidro**, **Música** ou **Música Miniplayer**) e, se quiser, filtre para **Somente Spotify**.
+   - No painel do relógio, entre em **Miniapps → Home Assistant → Criar chave**, copie a chave de 32 caracteres, cole no campo **Chave** e clique em **Salvar**.
+   - Clique em **Testar** para confirmar relógio e chave.
+   - Escolha o estilo da tela de música (**Vidro**, **Barra** ou **Mini**) e, se quiser, filtre para **Somente Spotify**.
    - Na parte de **Uso de IA**, clique em **Configurar hooks** para habilitar o `statusLine` do Claude CLI e do Antigravity CLI. Antes de mudar qualquer coisa, a janela mostra o `statusLine` que você já tem e pede confirmação; uma cópia de cada arquivo fica guardada (`.bak-tokensmall`) e **Restaurar hooks** devolve só o `statusLine` ao que era; as outras configurações ficam como estão.
 4. No Windows, ao fechar no **X**, o app continua rodando silencioso na **bandeja do Windows** (ao lado do relógio do sistema). Clique com o botão direito no ícone do tomate para pausar/retomar Música ou IAs, trocar o estilo de capa, atualizar na hora ou abrir a janela de novo.
 

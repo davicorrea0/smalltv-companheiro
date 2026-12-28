@@ -306,6 +306,9 @@ class TestMotorEIntegracao(unittest.TestCase):
                 snap = eng.estado_snapshot()
                 self.assertEqual(snap["musica"]["estado"], "PLAY")
                 self.assertEqual(snap["musica"]["titulo"], "Tempo Perdido")
+                self.assertEqual(snap["musica"]["capa"], _png_minimo())
+                self.assertEqual(snap["ia"]["janelas"]["claude"]["5"][0], 25)
+                self.assertEqual(snap["ia"]["janelas"]["claude"]["7"][0], 50)
                 self.assertIn("25%", snap["ia"]["claude"])
                 self.assertIn("10%", snap["ia"]["codex"])
                 self.assertIn("40%", snap["ia"]["antigravity"])
@@ -869,14 +872,14 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
         self.assertGreaterEqual(app.root.winfo_height(), min(app.root.winfo_reqheight(), app.root.winfo_screenheight() - 80))
         baixa = app.root.winfo_reqheight() > app.root.winfo_height()  # tela menor que o conteúdo: só o rodapé é garantido
         for w in _todos(app.root):
-            if w.winfo_class() in ("Label", "Button", "Checkbutton", "Radiobutton") and w.winfo_viewable():
+            if w.winfo_class() in ("TLabel", "TButton", "TCheckbutton", "TRadiobutton") and w.winfo_viewable():
                 self.assertGreaterEqual(w.winfo_width(), w.winfo_reqwidth(), f"texto cortado: {w.cget('text')}")
                 self.assertLessEqual(w.winfo_rootx() + w.winfo_width(), app.root.winfo_rootx() + app.root.winfo_width())
                 if not baixa or w.cget("text") == "Sair":
                     self.assertGreaterEqual(w.winfo_height(), w.winfo_reqheight(), f"texto cortado: {w.cget('text')}")
                     self.assertLessEqual(w.winfo_rooty() + w.winfo_height(), app.root.winfo_rooty() + app.root.winfo_height(),
                                          f"abaixo da janela: {w.cget('text')}")
-        self.assertTrue([w for w in _todos(app.root) if w.winfo_class() in ("Label", "Button") and w.cget("text") == "Sair"
+        self.assertTrue([w for w in _todos(app.root) if w.winfo_class() == "TButton" and w.cget("text") == "Sair"
                          and w.winfo_viewable()], "o botão Sair não aparece")
 
     def test_janela_tk_smoke(self):
@@ -907,6 +910,107 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
             app.sincronizar_da_config(dict(config_comp.CONFIG_PADRAO, musica_ativa=False))
             app.root.update()
             self.assertFalse(app.var_musica_ativa.get())
+            app.sair()
+
+    def test_janela_mostra_capa_tempo_e_uso(self):
+        import tkinter as tk
+        import janela
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"SMALLTV_COMPANHEIRO_DIR": td}):
+            eng = motor.MotorCompanheiro(cfg=dict(config_comp.CONFIG_PADRAO), leitor_factory=lambda a, i: None,
+                                         chave_fn=lambda: (CHAVE_FALSA_LOWER, "teste"))
+            try:
+                app = janela.JanelaCompanheiro(eng, pasta=td)
+            except tk.TclError as err:
+                if os.environ.get("CI"):
+                    raise
+                self.skipTest(f"Tk indisponivel sem display: {err}")
+            self.assertFalse(app.area_relogio.winfo_manager(), "com chave, a área de configuração começa fechada")
+            sem_capa = str(app.lbl_capa.cget("image"))
+            eng._snap["musica"].update(estado="PLAY", titulo="Tempo Perdido " * 9, artista="Legião Urbana", dur=100, pos=10,
+                                       lido_em=time.time() - 5, capa=_png_minimo())
+            eng._snap["ia"]["janelas"] = {"claude": {"5": (42, "2h13"), "7": (71, "3d")}, "codex": None, "antigravity": {"5": (18, "")}}
+            app.atualizar_status()
+            self._confere_que_cabe(app)
+            self.assertIn(app.lbl_tempo.cget("text"), ("0:15 / 1:40", "0:16 / 1:40"))
+            self.assertTrue(app.lbl_faixa.cget("text").endswith("…"))
+            self.assertNotEqual(str(app.lbl_capa.cget("image")), sem_capa)
+            textos = {n: [(p.cget("text"), v.cget("text")) for _, p, v in partes] for n, (_, partes) in app.linhas_ia.items()}
+            self.assertEqual(textos, {"claude": [("42%", "volta em 2h13"), ("71%", "volta em 3d")],
+                                      "codex": [("", "sem dados"), ("", "")], "antigravity": [("18%", ""), ("", "")]})
+            eng._snap["musica"]["capa"] = b"isto nao e uma imagem"  # volta ao tomate em vez de parar a janela
+            app.atualizar_status()
+            self.assertEqual(str(app.lbl_capa.cget("image")), sem_capa)
+            # a chave some do cofre: a área abre sozinha
+            eng._snap["chave_ok"] = False
+            app.atualizar_status()
+            self.assertTrue(app.area_relogio.winfo_manager())
+            app.sair()
+
+    def test_capa_so_aparece_com_a_propria_faixa(self):
+        """O envio falha logo depois de a capa nova ser lida: ela não pode ficar sob o título antigo, nem se perder."""
+        outra = _png_minimo() + b"outra"
+
+        class Leitor:
+            filtro_app = ignorar_app = ""
+            faixa = ("A", _png_minimo())
+
+            def ler(self, com_capa=False):
+                return {"app": "x", "estado": "PLAY", "titulo": self.faixa[0], "artista": "Z", "pos": 1, "dur": 9,
+                        "thumb_bytes": self.faixa[1] if com_capa else None}
+
+        with _ServidorWatchMock() as srv:
+            leitor = Leitor()
+            eng = motor.MotorCompanheiro(cfg=dict(config_comp.CONFIG_PADRAO, relogio=srv.host),
+                                         leitor_factory=lambda a, i: leitor, chave_fn=lambda: (CHAVE_FALSA_LOWER, "teste"))
+            est = {"faixa": None, "tem_capa": False, "ultimo": None, "mostrou": False, "proxima_tentativa": 0}
+            visto = []
+
+            def passo():
+                eng.executar_passo_musica([None], est)
+                m = eng.estado_snapshot()["musica"]
+                visto.append((m["titulo"], m["capa"]))
+
+            passo()
+            leitor.faixa = ("B", outra)
+            with mock.patch.object(eng._musica_mod, "enviar_dados", return_value=RuntimeError("sem resposta")), \
+                    mock.patch.object(eng._musica_mod, "enviar_capa", return_value=None), \
+                    mock.patch.object(eng._musica_mod, "preparar_capa", return_value=b"jpg"):
+                passo()
+            passo()
+            leitor.faixa = ("C", None)
+            passo()
+        self.assertEqual(visto, [("A", _png_minimo()), ("A", None), ("B", outra), ("C", None)])
+
+    def test_tela_baixa_rola_ate_o_ultimo_botao(self):
+        import tkinter as tk
+        import janela
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"SMALLTV_COMPANHEIRO_DIR": td}), \
+                mock.patch.object(tk.Misc, "winfo_screenheight", lambda _s: 560):
+            eng = motor.MotorCompanheiro(cfg=dict(config_comp.CONFIG_PADRAO), chave_fn=lambda: (None, "ausente"))
+            try:
+                app = janela.JanelaCompanheiro(eng, pasta=td)
+            except tk.TclError as err:
+                if os.environ.get("CI"):
+                    raise
+                self.skipTest(f"Tk indisponivel sem display: {err}")
+            app.root.update()
+            botao = {w.cget("text"): w for w in _todos(app.root) if w.winfo_class() == "TButton"}
+            fim = lambda w: w.winfo_rooty() + w.winfo_height()  # noqa: E731
+            self.assertLessEqual(app.root.winfo_height(), 480)
+            self.assertLessEqual(fim(botao["Sair"]), fim(app.root))
+            self.assertGreater(fim(botao["Atualizar agora"]), fim(app.tela))
+            self.assertTrue(app.rolagem.winfo_manager())
+            app._mostrar_foco(mock.Mock(widget=botao["Atualizar agora"]))
+            app.root.update()
+            self.assertLessEqual(fim(botao["Atualizar agora"]), fim(app.tela))
+            # a tecla Tab passa pelos cartões antes do rodapé
+            ordem, w = [], app.root
+            for _ in range(30):
+                w = w.tk_focusNext()
+                if w.winfo_class() == "TButton":
+                    ordem.append(w.cget("text"))
+            self.assertLess(ordem.index("Atualizar agora"), ordem.index("Minimizar"))
+            self.assertLess(ordem.index("Minimizar"), ordem.index("Sair"))
             app.sair()
 
     def test_janela_abre_inteira_com_app_personalizado_salvo(self):

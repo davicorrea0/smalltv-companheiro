@@ -65,5 +65,19 @@ $pyArgs = @(
 python @pyArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$exeGerado = Join-Path (Join-Path $SaidaDir "SmallTV-Companheiro") "SmallTV-Companheiro.exe"
-Write-Host "Executavel gerado em: $exeGerado"
+$pastaApp = Join-Path $SaidaDir "SmallTV-Companheiro"
+Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $pastaApp "LICENSE.txt")
+python (Join-Path $compDir "licencas.py") (Join-Path $pastaApp "LICENCAS-TERCEIROS.txt")
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# A pasta vai inteira no zip: quem extrai na Area de Trabalho nao fica com mil arquivos soltos
+$versao = python -c "import sys; sys.path.insert(0, sys.argv[1]); import config_comp; print(config_comp.VERSAO)" $compDir
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$zip = Join-Path $SaidaDir "SmallTV-Companheiro-$versao-windows.zip"
+if (Test-Path $zip) { Remove-Item $zip }
+Compress-Archive -Path $pastaApp -DestinationPath $zip
+$sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+[IO.File]::WriteAllText("$zip.sha256", "$sha  $(Split-Path -Leaf $zip)`n")
+
+Write-Host "Executavel gerado em: $(Join-Path $pastaApp 'SmallTV-Companheiro.exe')"
+Write-Host "Zip: $zip ($sha)"

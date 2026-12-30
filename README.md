@@ -29,7 +29,7 @@ Everything runs on your PC and talks only to the clock on your local network.
 2. Once: `pip install pillow==12.3.0` (only needed for album covers).
 3. Double click `miniapps/companheiro/Abrir SmallTV.vbs`.
 
-**Windows, option B, no Python:** each build of the [companheiro workflow](.github/workflows/companheiro.yml) produces a `SmallTV-Companheiro-windows` zip as an Actions artifact. Unzip the whole folder to a permanent place (the hooks and the startup shortcut point to it) and open `SmallTV-Companheiro.exe`. The `.exe` is not digitally signed, so Windows SmartScreen and some antivirus programs may warn the first time. If you prefer not to allow it, use Option A: it runs the same open code.
+**Windows, option B, no Python (in testing):** download the zip from [Releases](https://github.com/davicorrea0/smalltv-companheiro/releases), extract the `SmallTV-Companheiro` folder to a permanent place (the hooks and the startup shortcut point to it) and open `SmallTV-Companheiro.exe`. The `.exe` is not digitally signed, so Windows SmartScreen and some antivirus programs may warn the first time. If you prefer not to allow it, use Option A: it runs the same open code.
 
 **Mac (beta):** install Python 3 from [python.org](https://www.python.org/downloads/), which already includes the window toolkit (Homebrew's Python needs `brew install python-tk`). For the album art, run `python3 -m pip install pillow` once. Download this repository, keep the folder outside Desktop, Documents and Downloads (macOS restricts programs there), and in the Terminal, inside the folder:
 
@@ -110,6 +110,6 @@ No Mac, o sistema pode pedir duas permissões; aceite as duas. **Rede local**: s
 
 No Mac e no Linux, fechar a janela minimiza; para encerrar, use **Sair**. Se trocar ou remover o Python, clique de novo em **Configurar hooks**, porque o hook do Claude guarda o caminho dele.
 
-**Windows, sem Python:** cada build do workflow gera um zip `SmallTV-Companheiro-windows` como artifact. Extraia a pasta inteira num lugar fixo (os hooks e o atalho de início apontam para ela) e abra o `SmallTV-Companheiro.exe`. Ele não tem assinatura digital, e o SmartScreen pode avisar na primeira vez.
+**Windows, sem Python (em teste):** baixe o zip em [Releases](https://github.com/davicorrea0/smalltv-companheiro/releases), extraia a pasta `SmallTV-Companheiro` num lugar fixo (os hooks e o atalho de início apontam para ela) e abra o `SmallTV-Companheiro.exe`. Ele não tem assinatura digital, e o SmartScreen pode avisar na primeira vez.
 
 O `tokensmall` e o `musica` são cópias exatas do repositório oficial, no commit anotado em `miniapps/ORIGEM.txt`. Correções nesses dois vão primeiro ao oficial e depois voltam para cá pelo `sincronizar.py`.

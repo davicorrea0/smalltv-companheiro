@@ -47,6 +47,10 @@ O executável sai em `build/SmallTV-Companheiro/SmallTV-Companheiro.exe`. Para c
 python -I miniapps/companheiro/conferir_exe.py build/SmallTV-Companheiro/SmallTV-Companheiro.exe
 ```
 
+## O relógio mudou de IP
+
+O roteador pode dar outro IP ao relógio depois de um tempo, e o endereço salvo para de responder. Em **Configurar**, digite `smalltv.local` no **Endereço** e clique em **Testar**: quando o teste dá certo, o endereço é salvo. Se o nome não funcionar na sua rede, use o IP novo, que aparece na lista de aparelhos do roteador.
+
 ## Privacidade e segurança (Regra K13)
 
 | O `SmallTV Companheiro` faz | O `SmallTV Companheiro` NÃO faz |

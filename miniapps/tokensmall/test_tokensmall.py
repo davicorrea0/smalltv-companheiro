@@ -1312,6 +1312,154 @@ class SettingsDoClaudeCode(Ambiente):
             ts.__file__ = antigo
 
 
+class EstimativaClaude(unittest.TestCase):
+    """Desktop por conta e estimativa local da janela de 5 h (--estimar-claude)."""
+
+    @staticmethod
+    def _iso(t):
+        import datetime
+        return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+
+    def _resposta(self, t, saida, rid):
+        # 400.000 tokens de saída no Opus = peso 10
+        return json.dumps({"type": "assistant", "timestamp": self._iso(t), "requestId": "req_" + rid, "sessionId": SEGREDO,
+                           "cwd": "C:/clientes/" + SEGREDO,
+                           "message": {"id": "msg_" + rid, "model": "claude-opus-5-5",
+                                       "content": [{"type": "text", "text": "a senha é " + SEGREDO}],
+                                       "usage": {"input_tokens": 0, "output_tokens": saida,
+                                                 "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}})
+
+    def _cenario(self, d, agora=AGORA):
+        """Conta X calibrada (3 dias batendo 100 % com peso 10), um intervalo na conta Y com uso pesado que não pode
+        contar, e a janela atual da conta X com peso 5 (= 50 %)."""
+        amostras, linhas = [], []
+        for dia in (3, 2, 1):
+            t = agora - dia * 86400
+            linhas.append(self._resposta(t - 3600, 400000, "cal%d" % dia))
+            amostras.append({"t": (t + 60) * 1000, "org": "org-X-" + SEGREDO, "u": {"fh": 100, "sd": 30}})
+        t1 = agora - 86400
+        amostras.append({"t": (t1 + 3600) * 1000, "org": "org-Y", "u": {"fh": 0, "sd": 5}})
+        linhas.append(self._resposta(t1 + 7200, 4000000, "y"))
+        amostras.append({"t": (t1 + 4 * 3600) * 1000, "org": "org-X-" + SEGREDO, "u": {"fh": 0, "sd": 40}})
+        amostras.append({"t": (agora - 7200) * 1000, "org": "org-X-" + SEGREDO, "u": {"fh": 0, "sd": 41}})
+        atual = agora - 1800
+        linhas.append(self._resposta(atual, 200000, "agora"))
+        linhas.append(self._resposta(atual, 200000, "agora"))   # mesma resposta repetida: conta uma vez
+        linhas.append(json.dumps({"type": "user", "usage": SEGREDO, "message": {"content": SEGREDO}}))
+        linhas.append('{"type": "assistant", "usage": quebrado ' + SEGREDO)
+        linhas.append("[1, 2, 3]")
+        proj = os.path.join(d, "claude", "projects", "C--clientes-" + SEGREDO)
+        os.makedirs(proj)
+        with open(os.path.join(proj, "sessao.jsonl"), "w", encoding="utf-8") as f:
+            f.write("\n".join(linhas) + "\n")
+        desk = os.path.join(d, "desk")
+        os.makedirs(desk)
+        with open(os.path.join(desk, "plan-usage-history.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "samples": amostras}, f)
+        return os.path.join(d, "claude", "projects"), desk, atual - atual % 3600 + 5 * 3600
+
+    def test_desktop_usa_so_a_conta_em_uso(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "plan-usage-history.json"), "w", encoding="utf-8") as f:
+                json.dump({"samples": [
+                    {"t": (AGORA - 1200) * 1000, "org": "A", "u": {"fh": 100, "sd": 94}},
+                    {"t": (AGORA - 600) * 1000, "org": "B", "u": {"fh": 0, "sd": 34}},
+                    {"t": (AGORA - 300) * 1000, "org": "B", "u": {"fh": 12}}]}, f)
+            self.assertEqual(ts.ler_claude_desktop(d, AGORA), {"5": (12.0, ts.SEM_RESET), "7": (34.0, ts.SEM_RESET)})
+
+    def test_estima_a_janela_atual_da_conta(self):
+        with tempfile.TemporaryDirectory() as d:
+            proj, desk, reinicio = self._cenario(d)
+            est = ts.estimar_claude(AGORA, proj, desk)
+            self.assertEqual(est, {"5": (50.0, reinicio)})
+            # sem 3 leituras de 100 % da própria conta, não estima
+            with open(os.path.join(desk, "plan-usage-history.json"), encoding="utf-8") as f:
+                dados = json.load(f)
+            dados["samples"] = dados["samples"][2:]
+            with open(os.path.join(desk, "plan-usage-history.json"), "w", encoding="utf-8") as f:
+                json.dump(dados, f)
+            self.assertEqual(ts.estimar_claude(AGORA, proj, desk), {})
+
+    def test_janela_vencida_e_zero(self):
+        with tempfile.TemporaryDirectory() as d:
+            proj, desk, reinicio = self._cenario(d)
+            self.assertEqual(ts.estimar_claude(reinicio + 60, proj, desk), {"5": (0.0, ts.SEM_RESET)})
+
+    def test_prioridades_em_ler_claude(self):
+        orig = (ts.ESTIMAR_CLAUDE, ts.estimar_claude, ts._desktop_com_horario, ts.ler_claude_desktop, ts.pasta_estado)
+        anterior = os.environ.pop("TOKENSMALL_DIR", None)
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                ts.pasta_estado = lambda: d
+                ts.estimar_claude = lambda agora: {"5": (30.0, AGORA + 600)}
+                ts._desktop_com_horario = lambda agora=None: {"5": (45.0, ts.SEM_RESET, AGORA - 600),
+                                                              "7": (20.0, ts.SEM_RESET, AGORA - 600)}
+                ts.ler_claude_desktop = lambda agora=None: {j: v[:2] for j, v in ts._desktop_com_horario().items()}
+                ts.ESTIMAR_CLAUDE = False
+                self.assertEqual(ts.ler_claude(None, AGORA)["5"], (45.0, ts.SEM_RESET))
+                ts.ESTIMAR_CLAUDE = True
+                # a leitura real do Desktop é piso; o reinício vem da estimativa
+                self.assertEqual(ts.ler_claude(None, AGORA)["5"], (45.0, AGORA + 600))
+                self.assertEqual(ts.FONTE_CLAUDE["5"], "estimado")
+                ts.estimar_claude = lambda agora: {"5": (70.0, AGORA + 600)}
+                self.assertEqual(ts.ler_claude(None, AGORA)["5"], (70.0, AGORA + 600))
+                # 100 % gravado antes do início da janela estimada (a anterior, já zerada) não vira piso
+                ts._desktop_com_horario = lambda agora=None: {"5": (100.0, ts.SEM_RESET, AGORA - 1200)}
+                ts.estimar_claude = lambda agora: {"5": (3.0, AGORA - 900 + ts.JANELA_5H)}
+                self.assertEqual(ts.ler_claude(None, AGORA)["5"], (3.0, AGORA - 900 + ts.JANELA_5H))
+                # sem janela ativa na estimativa, a leitura real vale como antes
+                ts.estimar_claude = lambda agora: {"5": (0.0, ts.SEM_RESET)}
+                self.assertEqual(ts.ler_claude(None, AGORA)["5"], (100.0, ts.SEM_RESET))
+                # o statusLine real vence a estimativa
+                ts.gravar_claude(ts.limites_do_statusline(statusline_json()), AGORA, d)
+                self.assertEqual(ts.ler_claude(None, AGORA)["5"], (23.5, AGORA + 7380))
+                self.assertEqual(ts.FONTE_CLAUDE["5"], "statusline")
+            finally:
+                (ts.ESTIMAR_CLAUDE, ts.estimar_claude, ts._desktop_com_horario, ts.ler_claude_desktop,
+                 ts.pasta_estado) = orig
+                if anterior is not None:
+                    os.environ["TOKENSMALL_DIR"] = anterior
+
+    def test_segredo_da_transcricao_nao_sai(self):
+        """Transcrição com segredo, ids e caminho de cliente: nada disso aparece na saída, nos erros, no disco de
+        estado nem no que fica em memória."""
+        import io
+        import contextlib
+        orig = (ts.ESTIMAR_CLAUDE, ts._arquivos_claude_desktop, ts.pasta_estado, ts.ler_codex, ts.ler_antigravity)
+        anteriores = {k: os.environ.pop(k, None) for k in ("TOKENSMALL_DIR", "CLAUDE_CONFIG_DIR", "TOKENSMALL_ESTIMAR")}
+        import time
+        with tempfile.TemporaryDirectory() as d:
+            proj, desk, _ = self._cenario(d, int(time.time()))
+            estado = os.path.join(d, "estado")
+            os.makedirs(estado)
+            try:
+                os.environ["CLAUDE_CONFIG_DIR"] = os.path.dirname(proj)
+                ts._arquivos_claude_desktop = lambda base=None: [os.path.join(desk, "plan-usage-history.json")]
+                ts.pasta_estado = lambda: estado
+                ts.ler_codex = lambda home=None, agora=None: {}
+                ts.ler_antigravity = lambda pasta=None, agora=None: {}
+                saida, erros = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(saida), contextlib.redirect_stderr(erros):
+                    self.assertEqual(ts.principal(["ver", "--estimar-claude"]), 0)
+                texto = saida.getvalue() + erros.getvalue()
+                self.assertIn("tk_c5", texto)
+                self.assertIn("estimado", texto)
+                for proibido in (SEGREDO, "req_", "msg_", "org-", "clientes"):
+                    self.assertNotIn(proibido, texto)
+                    self.assertNotIn(proibido, repr(ts._TRANSCRICOES.values()))
+                for raiz, _, arquivos in os.walk(estado):
+                    for nome in arquivos:
+                        with open(os.path.join(raiz, nome), encoding="utf-8", errors="replace") as f:
+                            self.assertNotIn(SEGREDO, f.read())
+            finally:
+                (ts.ESTIMAR_CLAUDE, ts._arquivos_claude_desktop, ts.pasta_estado, ts.ler_codex,
+                 ts.ler_antigravity) = orig
+                for k, v in anteriores.items():
+                    os.environ.pop(k, None)
+                    if v is not None:
+                        os.environ[k] = v
+
+
 class Regra1(unittest.TestCase):
     """A regra nº 1 da K13 vigiada no código: nada de arquivo de login nem API de assinatura no tokensmall.py."""
 
@@ -1322,7 +1470,7 @@ class Regra1(unittest.TestCase):
         texto = ast.get_docstring(arvore) or ""
         sem_doc = src.replace(texto, "", 1)
         proibidos = ["auth.json", ".credentials", "accessToken", "access_token", "refresh_token", "oauth", "SMALLTV_SENHA", "Basic ",
-                     "api.anthropic.com", "chatgpt.com", "security find", "keychain", "cookie"]
+                     "api.anthropic.com", "/api/oauth", "claude-code/", "chatgpt.com", "security find", "keychain", "cookie"]
         for p in proibidos:
             self.assertNotIn(p.lower(), sem_doc.lower(), p)
 

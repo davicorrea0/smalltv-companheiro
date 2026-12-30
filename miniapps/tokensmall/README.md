@@ -54,7 +54,8 @@ nada é enviado. Se o PC parar de enviar por 15 minutos (`ttl`), a tela esvazia.
 | Nos hooks, lê só o nome do evento e o `notification_type` | Ler a mensagem, o caminho do projeto, a transcrição ou qualquer texto da conversa que o Claude Code entrega ao hook |
 | Só com `--consultar-cli` (desligado por padrão): sem leitura recente nas sessões, pergunta ao **CLI oficial** do Codex (`codex app-server`, método `account/rateLimits/read`), no máximo a cada 5 min | Abrir o arquivo de login do Codex: quem fala com a conta é o próprio CLI, o Python só lê a resposta com os percentuais |
 | Lê o `statusLine` do Antigravity CLI (campo `quota`) ou, só com `--consultar-cli`, a saída de `agy -p /usage`, no máximo a cada 5 min | Ler `~/.gemini` além do que o `statusLine` entrega |
-| Sem `statusLine` do Claude Code (Claude Desktop no Windows), lê só os percentuais de `plan-usage-history.json` em `%LOCALAPPDATA%\Claude-Data\*\` | Ler outros arquivos dessa pasta (organização, sessão, cookies) |
+| Sem `statusLine` do Claude Code (Claude Desktop no Windows), lê só os percentuais de `plan-usage-history.json` em `%LOCALAPPDATA%\Claude-Data\*\`, da conta em uso | Ler outros arquivos dessa pasta (sessão, cookies); guardar, mostrar ou enviar a identificação da conta, que só separa uma conta da outra na memória |
+| Só com `--estimar-claude` (desligado por padrão): abre as transcrições do Claude Code em `~/.claude/projects/**/*.jsonl` e aproveita só o horário, o modelo e as contagens de `usage` das respostas | Guardar, mostrar ou enviar texto, caminho, id de sessão ou de conta; a posição de leitura e a calibração ficam só na memória |
 | Usa a **chave de escrita do relógio** (32 hex, criada por você no painel) da variável `SMALLTV_CHAVE`, em `Authorization: Bearer`, só para o IP local | Gravar ou imprimir essa chave; usar a senha do painel; mandar a chave a algo que não seja o relógio |
 
 A chave de escrita só deixa gravar dados nos campos: não abre o painel nem a atualização do firmware. Ela vive em dois
@@ -84,6 +85,14 @@ Precisa de um firmware com `POST /api/apps/data` e da chave de escrita criada.
    O Claude Code só informa os limites a assinantes Pro/Max e só depois da primeira resposta de cada sessão.
    Sem `statusLine` (Claude Desktop no Windows), o companheiro usa os percentuais que o próprio app guarda em
    `plan-usage-history.json`; nesse caso o tempo até reiniciar não vem, e a tela mostra `--` no lugar dele.
+   Com o Claude Desktop (aba Code), que não roda o `statusLine`, há a estimativa opcional `--estimar-claude` (ou
+   `TOKENSMALL_ESTIMAR=1`):
+   - lê as transcrições locais do Claude Code (só horário, modelo e contagens de tokens) e calibra com as vezes em que o
+     Claude Desktop registrou 100 % na mesma conta; sem 3 dessas leituras nos últimos 14 dias, fica sem número;
+   - vale só para a janela de 5 h; a semanal continua sendo a última leitura real do Desktop;
+   - é um piso: o uso fora deste PC (claude.ai no navegador, celular) não entra, e o reinício pode adiantar até 1 h;
+   - o relógio mostra o número como de costume, sem marca de estimativa; o `ver` avisa "estimado";
+   - a primeira leitura leva alguns segundos (cerca de 30 s com muitas transcrições); as seguintes, uma fração disso.
 4. **Codex (opcional):** nada a configurar: o companheiro lê as sessões recentes. Com `--consultar-cli` (ou
    `TOKENSMALL_CONSULTAR_CLI=1`), sem leitura nas sessões, ele pergunta ao `codex` do PATH: o CLI consulta a sua conta.
 5. **Antigravity (opcional):** o mesmo comando serve de `statusLine` do Antigravity CLI

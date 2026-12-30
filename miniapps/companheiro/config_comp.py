@@ -10,7 +10,7 @@ try:
 except ImportError:
     import sistema
 
-VERSAO = "0.1.0"
+VERSAO = "0.1.1"
 
 PACOTES_MUSICA = (
     ("musica-vidro", "Música Vidro (desfoque)", "vidro"),
@@ -43,8 +43,13 @@ def pasta_dados():
 
 
 def destino_seguro(texto):
-    """Aceita apenas IPv4 privado/loopback/link-local (com porta opcional nos testes) ou *.local."""
+    """Aceita apenas IPv4 privado/loopback/link-local (com porta opcional nos testes) ou *.local.
+
+    O endereço copiado do navegador (http://smalltv.local/) também vale: sai o http:// e a barra do fim."""
     t = (texto or "").strip()
+    if t.lower().startswith("http://"):
+        t = t[7:]
+    t = t.rstrip("/")
     if not t:
         raise ValueError("informe o IP do relógio (ex.: 192.168.1.50) ou smalltv.local")
     for ch in t:
@@ -66,6 +71,16 @@ def destino_seguro(texto):
     if not (ip.is_private or ip.is_loopback or ip.is_link_local):
         raise ValueError("o relógio precisa estar na rede local (IP privado)")
     return t
+
+
+def dica_sem_resposta(endereco):
+    """O que fazer quando o relógio não responde: quase sempre é o IP que mudou."""
+    host = endereco.partition(":")[0]
+    if host.lower().endswith(".local"):
+        return (f"O relógio não respondeu em {endereco}. Confira se ele está ligado e na mesma rede. Se continuar, "
+                "clique em Configurar, digite o IP dele (aparece no roteador) e clique em Testar.")
+    return (f"O relógio não respondeu em {endereco}. O IP dele pode ter mudado: clique em Configurar, digite "
+            "smalltv.local no Endereço e clique em Testar.")
 
 
 def _normalizar_config(bruto):

@@ -15,13 +15,14 @@ Os hooks do Claude Code (`hooks instalar`) acrescentam um 9º campo, tk_ale: "1"
 
 Regra da K13: credencial não sai da máquina. Este programa NÃO abre arquivos de login (auth.json,
 .credentials.json), NÃO chama API de assinatura e NÃO grava nem envia token, cookie, caminho de projeto ou texto de
-conversa. O relógio recebe 6 textos curtos como "42", "2h13" e "71% 3d". A única coisa secreta que passa por aqui é a chave de
+conversa. Com --estimar-claude (desligado por padrão), lê das transcrições locais do Claude Code só horário, modelo e
+contagens de `usage`; nunca guarda, mostra nem envia texto, caminho, id de sessão ou de conta. O relógio recebe 6 textos curtos como "42", "2h13" e "71% 3d". A única coisa secreta que passa por aqui é a chave de
 escrita do relógio (criada por você no painel, Ajustes -> Home Assistant): vem da variável de ambiente SMALLTV_CHAVE,
 vai só ao relógio da rede local (Authorization: Bearer) e nunca é impressa nem gravada. A senha do painel não é usada.
 
 Uso:
   tokensmall.py statusline            (comando do statusLine do Claude Code; grava os limites e imprime uma linha)
-  tokensmall.py ver                   (mostra o que seria enviado, sem rede)
+  tokensmall.py ver                   (mostra o que seria enviado, sem rede; --estimar-claude: ver abaixo)
   tokensmall.py enviar --relogio IP   (laço: lê e empurra para o relógio; --uma-vez envia uma vez e sai)
   tokensmall.py hook                  (comando dos hooks do Claude Code: avisa o relógio; nunca imprime nada)
   tokensmall.py hooks instalar|remover [--settings ARQUIVO] [--sim]   (instala/remove os hooks no settings do Claude Code)
@@ -30,6 +31,7 @@ Inspirado no TokenTV (https://github.com/click6067-ship-it/token-tv, MIT, click6
 limites num relógio de mesa é deles. Nenhum código foi copiado.
 """
 import argparse
+import bisect
 import datetime
 import glob
 import ipaddress
@@ -38,6 +40,7 @@ import math
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -72,6 +75,21 @@ _AGY_USAGE_CACHE = {"t": -1, "dados": {}}
 # plan-usage-history.json).
 CONSULTAR_CLI = os.environ.get("TOKENSMALL_CONSULTAR_CLI") == "1"
 INTERVALO_CLI = 300  # s: no máximo uma consulta a cada 5 min por CLI
+# Estimativa local do Claude (só a janela de 5 h), para quem usa o Code tab do Claude Desktop, que não roda o statusLine.
+# Desligada por padrão; liga com --estimar-claude ou TOKENSMALL_ESTIMAR=1. Lê das transcrições locais do Claude Code só
+# horário, modelo e contagens de `usage`, e calibra com as leituras reais do Claude Desktop (plan-usage-history.json).
+ESTIMAR_CLAUDE = os.environ.get("TOKENSMALL_ESTIMAR") == "1"
+# Peso relativo por família de modelo, por milhão de tokens: (entrada, saída, gravação de cache, leitura de cache). Só a
+# proporção entre famílias importa: a escala sai da calibração de cada conta. Conferido em 2026-12-20 contra 108 amostras
+# do Claude Desktop (12 fora da calibração: erro médio 6 pp). Revisar a cada nova geração de modelos.
+PESOS_CLAUDE = {"opus": (5, 25, 6.25, 0.5), "sonnet": (3, 15, 3.75, 0.3), "haiku": (1, 5, 1.25, 0.1)}
+JANELA_5H = 5 * 3600
+HISTORICO_ESTIMATIVA = 14 * 86400  # s: quanto do passado entra na calibração
+MIN_CALIBRACAO = 3   # leituras de 100 % da própria conta para calibrar; menos que isso, "--"
+ERRO_MAX_ESTIMATIVA = 15  # pp: se a conferência com as leituras intermediárias da conta errar mais que isso, "--"
+BLOCO_LEITURA = 4 * 1024 * 1024
+_TRANSCRICOES = {}   # só em memória, nunca gravado: arquivo -> (bytes já lidos, {chave: (horário, peso)})
+FONTE_CLAUDE = {}    # janela -> "statusline" | "desktop" | "estimado", da última chamada de ler_claude
 
 
 def pasta_estado():
@@ -188,8 +206,10 @@ def _arquivos_claude_desktop(base=None):
     return [arq for _, arq in achados]
 
 
-def ler_claude_desktop(base=None, agora=None):
-    """Lê apenas percentuais (fh/sd) e timestamp de plan-usage-history.json do Claude Desktop (sem org/credenciais)."""
+def _amostras_desktop(base=None):
+    """Amostras do plan-usage-history.json do Claude Desktop, do arquivo mais novo que tenha alguma:
+    [(horário, conta, fh, sd)] em ordem de tempo. `conta` é só um número (0, 1, ...) na ordem em que cada conta aparece: o
+    identificador da conta (org) fica nesta função, só para separar as contas, e nunca é guardado, mostrado nem enviado."""
     for caminho in _arquivos_claude_desktop(base):
         try:
             with open(caminho, encoding="utf-8") as f:
@@ -199,7 +219,7 @@ def ler_claude_desktop(base=None, agora=None):
         amostras = dados.get("samples") if isinstance(dados, dict) else None
         if not isinstance(amostras, list):
             continue
-        melhor_t, melhor_fh, melhor_sd = None, None, None
+        contas, saida = {}, []
         for item in amostras:
             if not isinstance(item, dict):
                 continue
@@ -213,18 +233,162 @@ def ler_claude_desktop(base=None, agora=None):
             fh, sd = numero(u.get("fh")), numero(u.get("sd"))
             if fh is None and sd is None:
                 continue
-            if melhor_t is None or momento >= melhor_t:
-                melhor_t, melhor_fh, melhor_sd = momento, fh, sd
-        if melhor_t is None:
-            continue
-        saida = {}
-        if melhor_fh is not None and (agora is None or _idade_aceita("5", melhor_t, agora, IDADE_MAX_DESKTOP)):
-            saida["5"] = (melhor_fh, SEM_RESET)
-        if melhor_sd is not None and (agora is None or _idade_aceita("7", melhor_t, agora, IDADE_MAX_DESKTOP)):
-            saida["7"] = (melhor_sd, SEM_RESET)
+            org = item.get("org")
+            conta = contas.setdefault(org if isinstance(org, str) else "", len(contas))
+            saida.append((momento, conta, fh, sd))
         if saida:
+            saida.sort(key=lambda a: a[0])   # estável: no mesmo horário, vale a última do arquivo
             return saida
-    return {}
+    return []
+
+
+def ler_claude_desktop(base=None, agora=None):
+    """Última leitura real (fh/sd) do Claude Desktop, só da conta em uso (a da amostra mais recente). O app grava as
+    amostras de todas as contas no mesmo arquivo; misturá-las fazia o número pular de uma conta para a outra."""
+    return {j: (pct, reset) for j, (pct, reset, _) in _desktop_com_horario(base, agora).items()}
+
+
+def _desktop_com_horario(base=None, agora=None):
+    """Como ler_claude_desktop, com o horário de cada leitura: {janela: (pct, SEM_RESET, horário)}."""
+    amostras = _amostras_desktop(base)
+    if not amostras:
+        return {}
+    conta = amostras[-1][1]
+    saida = {}
+    for janela, campo in (("5", 2), ("7", 3)):
+        for a in reversed(amostras):
+            if a[1] == conta and a[campo] is not None:
+                if agora is None or _idade_aceita(janela, a[0], agora, IDADE_MAX_DESKTOP):
+                    saida[janela] = (a[campo], SEM_RESET, a[0])
+                break
+    return saida
+
+
+# ---------- Claude: estimativa local da janela de 5 h (opt-in) ----------
+
+def _pasta_transcricoes():
+    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    return os.path.join(base, "projects")
+
+
+def _contagem(v):
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 else 0
+
+
+def _evento_de_linha(linha):
+    """(chave, (horário, peso)) de uma linha de transcrição, ou None. Um filtro de texto barato roda antes do parse; do
+    resultado só saem o horário e um número (o peso). A chave é um hash, só para não contar duas vezes a mesma resposta."""
+    if b'"usage"' not in linha or b'"assistant"' not in linha:
+        return None
+    try:
+        d = json.loads(linha)
+    except ValueError:
+        return None
+    if not isinstance(d, dict) or d.get("type") != "assistant":
+        return None
+    m = d.get("message")
+    if not isinstance(m, dict) or not isinstance(m.get("usage"), dict):
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(str(d.get("timestamp")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+    if not math.isfinite(t):
+        return None
+    modelo = str(m.get("model") or "").lower()
+    pesos = next((v for k, v in PESOS_CLAUDE.items() if k in modelo), PESOS_CLAUDE["opus"])  # desconhecido: o mais caro
+    u = m["usage"]
+    nums = (_contagem(u.get("input_tokens")), _contagem(u.get("output_tokens")),
+            _contagem(u.get("cache_creation_input_tokens")), _contagem(u.get("cache_read_input_tokens")))
+    peso = sum(n * p for n, p in zip(nums, pesos)) / 1e6
+    rid, mid = d.get("requestId"), m.get("id")
+    chave = hash((str(rid), str(mid))) if (rid or mid) else hash((t, peso))
+    return chave, (t, peso)
+
+
+def _eventos_transcricoes(desde, base=None):
+    """[(horário, peso)] das respostas do Claude Code desde `desde`, sem repetição. Lê só arquivos modificados desde
+    então e, de cada um, só o que cresceu desde a última leitura (a posição fica só em memória)."""
+    pasta = base or _pasta_transcricoes()
+    unicos = {}
+    for arq in glob.glob(os.path.join(pasta, "**", "*.jsonl"), recursive=True):
+        try:
+            st = os.stat(arq)
+        except OSError:
+            continue
+        if st.st_mtime < desde:
+            continue
+        lido, eventos = _TRANSCRICOES.get(arq, (0, {}))
+        if st.st_size < lido:
+            lido, eventos = 0, {}
+        if st.st_size > lido:
+            try:
+                with open(arq, "rb") as f:
+                    f.seek(lido)
+                    resto = b""
+                    while True:
+                        bloco = f.read(BLOCO_LEITURA)
+                        if not bloco:
+                            break
+                        linhas = (resto + bloco).split(b"\n")
+                        resto = linhas.pop()
+                        for linha in linhas:
+                            ev = _evento_de_linha(linha)
+                            if ev:
+                                eventos[ev[0]] = ev[1]
+                        lido = f.tell() - len(resto)
+            except OSError:
+                continue
+            eventos = {k: v for k, v in eventos.items() if v[0] >= desde}
+            _TRANSCRICOES[arq] = (lido, eventos)
+        for k, v in eventos.items():
+            if v[0] >= desde:
+                unicos[k] = v
+    return sorted(unicos.values())
+
+
+def _blocos(eventos):
+    """Janelas de 5 h: cada uma começa na hora cheia da primeira resposta depois que a anterior venceu."""
+    blocos = []
+    for t, peso in eventos:
+        if not blocos or t >= blocos[-1][0] + JANELA_5H:
+            blocos.append((t - t % 3600, []))
+        blocos[-1][1].append((t, peso))
+    return blocos
+
+
+def _peso_em(blocos, momento):
+    for ini, evs in blocos:
+        if ini <= momento < ini + JANELA_5H:
+            return ini, sum(p for t, p in evs if t <= momento)
+    return None, 0.0
+
+
+def estimar_claude(agora, base_transcricoes=None, base_desktop=None):
+    """{"5": (pct, reinício)} estimado, ou {} sem calibração. A escala de cada conta é a mediana do peso acumulado na
+    janela nos momentos em que o Claude Desktop registrou 100 % dela; o uso conta para a conta em uso naquele momento.
+    Uso feito fora deste PC (claude.ai, celular) não aparece nas transcrições: a estimativa é um piso."""
+    amostras = _amostras_desktop(base_desktop)
+    if not amostras:
+        return {}
+    conta = amostras[-1][1]
+    desde = agora - HISTORICO_ESTIMATIVA
+    tempos = [a[0] for a in amostras]
+    meus = [(t, p) for t, p in _eventos_transcricoes(desde - JANELA_5H, base_transcricoes)
+            if amostras[max(0, bisect.bisect_right(tempos, t) - 1)][1] == conta]
+    blocos = _blocos(meus)
+    da_conta = [a for a in amostras if a[1] == conta and a[0] >= desde and a[2] is not None]
+    cal = [w for w in (_peso_em(blocos, a[0])[1] for a in da_conta if a[2] >= 100) if w > 0]
+    if len(cal) < MIN_CALIBRACAO:
+        return {}
+    escala = statistics.median(cal)
+    erros = [abs(min(100.0, 100.0 * _peso_em(blocos, a[0])[1] / escala) - a[2]) for a in da_conta if 0 < a[2] < 100]
+    if len(erros) >= 2 and statistics.mean(erros) > ERRO_MAX_ESTIMATIVA:
+        return {}
+    ini, peso = _peso_em(blocos, agora)
+    if ini is None:
+        return {"5": (0.0, SEM_RESET)}
+    return {"5": (min(100.0, 100.0 * peso / escala), ini + JANELA_5H)}
 
 
 def ler_claude(pasta=None, agora=None):
@@ -239,11 +403,27 @@ def ler_claude(pasta=None, agora=None):
                   and (agora is None or _idade_aceita(j, momento, agora))}
     except (OSError, ValueError, AttributeError):
         achado = {}
-    if pasta is None and not os.environ.get("TOKENSMALL_DIR") and ("5" not in achado or "7" not in achado):
+    FONTE_CLAUDE.clear()
+    FONTE_CLAUDE.update({j: "statusline" for j in achado})
+    padrao = pasta is None and not os.environ.get("TOKENSMALL_DIR")
+    if padrao and ("5" not in achado or "7" not in achado):
         desk = ler_claude_desktop(agora=agora)
         for j in ("5", "7"):
             if j not in achado and j in desk:
                 achado[j] = desk[j]
+                FONTE_CLAUDE[j] = "desktop"
+    if ESTIMAR_CLAUDE and padrao and agora is not None and FONTE_CLAUDE.get("5") != "statusline":
+        est = estimar_claude(agora).get("5")
+        if est:
+            # a leitura real do Desktop é um piso (dentro da janela o uso só cresce), mas só se for da janela atual:
+            # um 100 % gravado antes do reinício não pode prender o relógio em 100 %
+            real = achado.get("5", (None, None))[0] if FONTE_CLAUDE.get("5") == "desktop" else None
+            if real is not None and est[1] != SEM_RESET:
+                lido = _desktop_com_horario(agora=agora).get("5")
+                if lido is None or lido[2] < est[1] - JANELA_5H:
+                    real = None
+            achado["5"] = (max(est[0], real) if real is not None else est[0], est[1])
+            FONTE_CLAUDE["5"] = "estimado"
     return achado
 
 
@@ -747,6 +927,7 @@ def enviar(host, corpo, chave, timeout=5):
         else:
             detalhe = e.read(80).decode("utf-8", "replace").strip().replace(chave, "[oculto]")
             texto = "recusado (%d): %s" % (e.code, detalhe)
+        e.close()
         return Recusa(texto, e.code in (401, 403, 404, 429) or 300 <= e.code < 400, e.code)
     except (urllib.error.URLError, OSError) as e:
         return Recusa("sem resposta do relógio (%s)" % getattr(e, "reason", e))
@@ -1047,6 +1228,10 @@ def cmd_ver(args):
     agora = int(time.time())
     v = completar(valores(coletar(agora), agora))
     print(montar(v, args.ttl) if v else "sem leitura (abra o Claude Code ou o Codex e use uma vez)")
+    if FONTE_CLAUDE.get("5") == "estimado" and v.get("tk_c5"):
+        print("Claude 5 h: ~%s%% (estimado pelas transcrições locais; uso fora deste PC não entra)" % v["tk_c5"])
+    elif FONTE_CLAUDE.get("5") == "desktop":
+        print("Claude 5 h: última leitura do Claude Desktop (sem horário de reinício)")
     return 0
 
 
@@ -1115,6 +1300,7 @@ def principal(argv=None):
     v = sub.add_parser("ver", help="mostra o que seria enviado, sem rede")
     v.add_argument("--ttl", type=int, default=TTL_PADRAO)
     v.add_argument("--consultar-cli", action="store_true", help="também pergunta ao codex app-server e ao agy -p /usage (o CLI consulta a conta; no máximo a cada 5 min)")
+    v.add_argument("--estimar-claude", action="store_true", help="sem statusLine (Code tab do Claude Desktop): estima a janela de 5 h do Claude pelas transcrições locais")
     v.set_defaults(f=cmd_ver)
     e = sub.add_parser("enviar", help="empurra os limites para o relógio")
     e.add_argument("--relogio", help="IP do relógio (ou variável SMALLTV_IP)")
@@ -1122,6 +1308,7 @@ def principal(argv=None):
     e.add_argument("--ttl", type=int, default=TTL_PADRAO, help="segundos de validade no relógio (10 a 86400)")
     e.add_argument("--uma-vez", action="store_true", help="envia uma vez e sai")
     e.add_argument("--consultar-cli", action="store_true", help="também pergunta ao codex app-server e ao agy -p /usage (o CLI consulta a conta; no máximo a cada 5 min)")
+    e.add_argument("--estimar-claude", action="store_true", help="sem statusLine (Code tab do Claude Desktop): estima a janela de 5 h do Claude pelas transcrições locais")
     e.set_defaults(f=cmd_enviar)
     h = sub.add_parser("hooks", help="instala ou remove os hooks do Claude Code no settings.json")
     h.add_argument("acao", choices=("instalar", "remover"))
@@ -1129,9 +1316,11 @@ def principal(argv=None):
     h.add_argument("--sim", action="store_true", help="confirma sem perguntar (use depois de conferir o que vai mudar)")
     h.set_defaults(f=cmd_hooks)
     args = p.parse_args(argv)
-    global CONSULTAR_CLI
+    global CONSULTAR_CLI, ESTIMAR_CLAUDE
     if getattr(args, "consultar_cli", False):
         CONSULTAR_CLI = True
+    if getattr(args, "estimar_claude", False):
+        ESTIMAR_CLAUDE = True
     if getattr(args, "ttl", 900) < 10 or getattr(args, "ttl", 900) > 86400:
         p.error("--ttl vai de 10 a 86400")
     if getattr(args, "intervalo", 60) < 5:

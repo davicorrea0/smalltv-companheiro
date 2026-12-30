@@ -141,9 +141,16 @@ class TestConfigECredenciais(unittest.TestCase):
     def test_destino_seguro(self):
         for valido in ("192.168.1.50", "127.0.0.1:8080", "smalltv.local", "smalltv-desk.local:80"):
             self.assertEqual(config_comp.destino_seguro(valido), valido)
-        for invalido in ("", "8.8.8.8", "example.com", "http://192.168.1.1", "192.168.1.1/api", "smalltv.local:99999"):
+        for colado, certo in (("http://smalltv.local/", "smalltv.local"), (" HTTP://192.168.1.50 ", "192.168.1.50")):
+            self.assertEqual(config_comp.destino_seguro(colado), certo)
+        for invalido in ("", "8.8.8.8", "example.com", "http://", "http://example.com/", "https://192.168.1.1",
+                         "192.168.1.1/api", "smalltv.local:99999"):
             with self.assertRaises(ValueError):
                 config_comp.destino_seguro(invalido)
+
+    def test_dica_de_relogio_sem_resposta(self):
+        self.assertIn("smalltv.local", config_comp.dica_sem_resposta("192.168.1.50"))
+        self.assertIn("IP dele", config_comp.dica_sem_resposta("smalltv.local"))
 
     def test_config_roundtrip_e_whitelist_sem_segredo(self):
         with tempfile.TemporaryDirectory() as td:
@@ -944,6 +951,30 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
             eng._snap["chave_ok"] = False
             app.atualizar_status()
             self.assertTrue(app.area_relogio.winfo_manager())
+            app.sair()
+
+    def test_endereco_testado_e_salvo_e_sem_resposta_explica(self):
+        import tkinter as tk
+        import janela
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"SMALLTV_COMPANHEIRO_DIR": td}):
+            eng = motor.MotorCompanheiro(cfg=dict(config_comp.CONFIG_PADRAO, relogio="192.168.1.50"),
+                                         chave_fn=lambda: (CHAVE_FALSA_LOWER, "teste"))
+            config_comp.salvar_config(dict(config_comp.CONFIG_PADRAO, relogio="192.168.1.50"), td)
+            try:
+                app = janela.JanelaCompanheiro(eng, pasta=td)
+            except tk.TclError as err:
+                if os.environ.get("CI"):
+                    raise
+                self.skipTest(f"Tk indisponivel sem display: {err}")
+            eng._snap["ia"]["erro"] = "sem resposta do relógio (timed out)"
+            app.atualizar_status()
+            self.assertIn("192.168.1.50", app.lbl_sem_resposta.cget("text"))
+            self.assertTrue(app.lbl_sem_resposta.winfo_manager())
+            self._confere_que_cabe(app)
+            app._guardar_testado("smalltv.local")
+            self.assertEqual(config_comp.carregar_config(td)["relogio"], "smalltv.local")
+            app.atualizar_status()
+            self.assertFalse(app.lbl_sem_resposta.winfo_manager(), "endereço trocado: o aviso some até o próximo envio")
             app.sair()
 
     def test_capa_so_aparece_com_a_propria_faixa(self):

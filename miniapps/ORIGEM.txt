@@ -1,12 +1,12 @@
 # Cópia de arquivos do repositório oficial, gerada por sincronizar.py. Não edite os arquivos listados aqui:
 # corrija no oficial e sincronize de novo.
 repositorio: davicorrea0/smalltv-pomodoro
-commit: 9ca4e222dc1134817de0c9c6723757236b43616a
-data: 2026-12-20T10:40:47-03:00
+commit: 2cd844a6c8b2053a72bfd9381f3d117bdfd048f5
+data: 2026-12-28T11:04:15-03:00
 
-1f9844c7e6b2d4f8bba77b6415419ef64cc206ac3c9da52223cb31410357fb60  miniapps/tokensmall/tokensmall.py
-110cf543f91e663eb24178d7cb6b56f0dd76ea08fe980195db75b3b339e9c88b  miniapps/tokensmall/test_tokensmall.py
-878d65f6526d46cff4da81108849ef8d179abc21775b78b2ae347441dc7ecd00  miniapps/tokensmall/README.md
+94c88ecae0c75a15a25779f7d4f99a412f260ef5aece33f16fed93bc7dcc47df  miniapps/tokensmall/tokensmall.py
+c803d1b7ecbfcfc327096ba30d091284b3e6e4362d7f151970ae8ca315a4839a  miniapps/tokensmall/test_tokensmall.py
+4671e540ddf7e818d3fdf0439cd97a9bba25410240e37eb7736f55147467f622  miniapps/tokensmall/README.md
 1b39ae8f5e99aa22efa42f53685720d512775e23634fa91164d2318bb46c8562  miniapps/musica/musica.py
 a7913f8772a0162fcbc2d181d1151ae9f5b17ba8b4fb17fda3e756b4a1b676c8  miniapps/musica/test_musica.py
 0d5f88ba265ae4cfc37942ec2151231e4e16ec402afd177a39ea4fe4219a794b  miniapps/musica/README.md

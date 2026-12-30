@@ -63,6 +63,7 @@ class JanelaCompanheiro:
         self.var_musica_status = tk.StringVar(value="Aguardando leitura...")
 
         self.var_ia_ativa = tk.BooleanVar(value=self.cfg["ia_ativa"])
+        self.var_estimar = tk.BooleanVar(value=self.cfg["ia_estimar_claude"])
         self._ia_msg = IA_PADRAO
         self.var_ia_msg = tk.StringVar(value=self._ia_msg)
 
@@ -252,6 +253,7 @@ class JanelaCompanheiro:
         self._btn(r, "Abrir painel", self._abrir_painel).pack(side="right")
         self.btn_relogio = self._btn(r, "Configurar", self._alternar_relogio)
         self.btn_relogio.pack(side="right", padx=(0, px(8)))
+        self.lbl_sem_resposta = self._quebrar_linha(ttk.Label(c, style="Suave.TLabel", foreground=visual.AVISO))
 
         self.area_relogio = g = ttk.Frame(c, style="Dentro.TFrame")
         g.columnconfigure(1, weight=1)
@@ -260,7 +262,9 @@ class JanelaCompanheiro:
             ("Chave", self.var_chave, "•", (("Salvar", self._salvar_chave_clicado, "Acao.TButton"), ("Apagar", self._apagar_chave_clicado, "TButton"))),
         )):
             ttk.Label(g, text=rotulo, style="Suave.TLabel").grid(row=i, column=0, sticky="w", padx=(0, px(12)), pady=(px(8), 0))
-            self._campo(g, var, 24, show).grid(row=i, column=1, sticky="ew", pady=(px(8), 0))
+            campo = self._campo(g, var, 24, show)
+            campo.grid(row=i, column=1, sticky="ew", pady=(px(8), 0))
+            campo.bind("<Return>", lambda _e, salvar=botoes[0][1]: salvar())
             for j, (texto, cmd, estilo) in enumerate(botoes):
                 self._btn(g, texto, cmd, estilo).grid(row=i, column=2 + j, sticky="ew", padx=(px(8), 0), pady=(px(8), 0))
         self.lbl_ajuda = ttk.Label(g, style="Suave.TLabel")
@@ -337,6 +341,8 @@ class JanelaCompanheiro:
             self.linhas_ia[nome] = (cor, partes)
         self.lbl_ia = ttk.Label(c, textvariable=self.var_ia_msg, style="Suave.TLabel")
         self._quebrar_linha(self.lbl_ia).pack(fill="x", pady=(px(6), 0))
+        ttk.Checkbutton(self._linha(c, acima=8), text="Estimar o Claude Desktop (lê as transcrições deste PC)",
+                        variable=self.var_estimar, command=self._salvar_preferencias, cursor="hand2").pack(side="left")
         r = self._linha(c, acima=10)
         self._btn(r, "Configurar hooks", self._configurar_hooks_clicado).pack(side="left")
         self._btn(r, "Restaurar hooks", self._restaurar_hooks_clicado).pack(side="left", padx=(px(8), 0))
@@ -409,6 +415,7 @@ class JanelaCompanheiro:
             "musica_intervalo": self.cfg.get("musica_intervalo", 1.0),
             "ia_ativa": bool(self.var_ia_ativa.get()),
             "ia_intervalo": self.cfg.get("ia_intervalo", 60),
+            "ia_estimar_claude": bool(self.var_estimar.get()),
             "iniciar_minimizado": bool(self.var_startup.get()),
         }
         self.cfg = config_comp.salvar_config(nova, self.pasta)
@@ -427,6 +434,13 @@ class JanelaCompanheiro:
         self._salvar_preferencias()
         self.lbl_teste.configure(foreground=GREEN)
         self.var_teste.set(f"Endereço salvo: {ip}")
+
+    def _guardar_testado(self, endereco):
+        """Testar que deu certo também salva: senão o endereço antigo continuaria valendo sem a pessoa perceber."""
+        self.var_ip.set(endereco)
+        if endereco != self.cfg["relogio"]:
+            self._salvar_preferencias()
+            self.var_teste.set(f"{self.var_teste.get()} Endereço salvo: {endereco}")
 
     def _com_o_cofre(self, fazer, sucesso):
         """Fora do Windows o cofre pode pedir desbloqueio e demorar: roda numa thread, para a janela não travar."""
@@ -508,6 +522,10 @@ class JanelaCompanheiro:
             f"O {sistema.COFRE} não respondeu. Desbloqueie e clique em Atualizar agora." if snap["chave_origem"] == "erro"
             else "Crie a chave no painel do relógio: Miniapps, Home Assistant, Criar chave."))
         self._mostrar_area_relogio(snap["chave_ok"])
+        mudo = snap["chave_ok"] and any(snap[p]["ativa"] and "sem resposta do rel" in snap[p]["erro"] for p in ("musica", "ia"))
+        if mudo:
+            self.lbl_sem_resposta.configure(text=config_comp.dica_sem_resposta(snap["relogio"]))
+        self._mostrar(self.lbl_sem_resposta, mudo, fill="x", pady=(self.v.px(8), 0))
 
     def _testar_clicado(self):
         ip = self.var_ip.get().strip()
@@ -521,7 +539,11 @@ class JanelaCompanheiro:
             def _aplicar():
                 if not self._fechado:
                     self.lbl_teste.configure(foreground=GREEN if res.get("chave_ok") else (WARN if res.get("ok") else ERR))
-                    self.var_teste.set(res.get("mensagem") or "")
+                    self.var_teste.set((res.get("mensagem") or "")
+                                       + (" Falta salvar a chave." if chave_dig and res.get("chave_ok") else ""))
+                    # só salva o que se mostrou um relógio: a chave foi aceita ou ele disse a versão
+                    if (res.get("chave_ok") or res.get("versao")) and self.var_ip.get().strip() == ip:
+                        self._guardar_testado(config_comp.destino_seguro(ip))
             try:
                 self.root.after(0, _aplicar)
             except tk.TclError:
@@ -618,6 +640,7 @@ class JanelaCompanheiro:
             self.var_musica_ativa.set(bool(cfg.get("musica_ativa", True)))
             self.var_pacote.set(cfg.get("musica_pacote", "musica-vidro"))
             self.var_ia_ativa.set(bool(cfg.get("ia_ativa", True)))
+            self.var_estimar.set(bool(cfg.get("ia_estimar_claude", False)))
         finally:
             self._sincronizando_ui = False
 
@@ -689,8 +712,11 @@ class JanelaCompanheiro:
                 else:
                     self._por_imagem(barra, self.v.barra(92, 6, (valor or 0) / 100, cor))
                 pct.configure(text="" if valor is None else f"{valor}%")
-                volta.configure(text=(f"volta em {reinicia}" if reinicia else "") if valor is not None
-                                else ("" if i or not ia["ativa"] else "sem dados"))
+                texto = (f"volta em {reinicia}" if reinicia else "") if valor is not None else (
+                    "" if i or not ia["ativa"] else "sem dados")
+                if nome == "claude" and not i and valor is not None and ia.get("claude_estimado"):
+                    texto = f"estimado, {reinicia}" if reinicia else "estimado"
+                volta.configure(text=texto)
         erro = ia["erro"] if ia["ativa"] and snap["chave_ok"] else ""
         falta_claude = ia["ativa"] and not ia["janelas"].get("claude") and self._ia_msg == IA_PADRAO
         self.var_ia_msg.set(erro or ("Sem dados do Claude? Clique em Configurar hooks e use o Claude Code uma vez."

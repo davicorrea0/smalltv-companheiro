@@ -62,7 +62,7 @@ Full guide: [miniapps/companheiro/README.md](miniapps/companheiro/README.md) (in
 
 | Does | Does not |
 |---|---|
-| Reads AI limits from local files the tools already write (`statusLine`, Codex sessions, Claude Desktop usage history) | Open login files, `auth.json`, `.credentials.json`, cookies or keychain |
+| Reads AI limits from local files the tools already write (`statusLine`, Codex sessions, Claude Desktop usage history). Only if you turn on the Claude Desktop estimate: times, model and token counts from Claude Code transcripts | Open login files, `auth.json`, `.credentials.json`, cookies or keychain |
 | Sends short numbers and texts to a private IP or `.local` name, without proxy and without following redirects | Send anything to the internet |
 | Keeps the clock write key in the system's credential store (Credential Manager, Keychain or Secret Service) | Store the key or the panel password in files or logs |
 

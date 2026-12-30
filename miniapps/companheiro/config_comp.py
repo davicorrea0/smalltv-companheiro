@@ -31,6 +31,7 @@ CONFIG_PADRAO = {
     "musica_intervalo": 1.0,
     "ia_ativa": True,
     "ia_intervalo": 60,
+    "ia_estimar_claude": False,
     "iniciar_minimizado": False,
 }
 
@@ -109,6 +110,7 @@ def _normalizar_config(bruto):
     except (TypeError, ValueError):
         iv_ia = cfg["ia_intervalo"]
     cfg["ia_intervalo"] = max(10, min(600, iv_ia))
+    cfg["ia_estimar_claude"] = bool(bruto.get("ia_estimar_claude", cfg["ia_estimar_claude"]))
     cfg["iniciar_minimizado"] = bool(bruto.get("iniciar_minimizado", cfg["iniciar_minimizado"]))
     return cfg
 

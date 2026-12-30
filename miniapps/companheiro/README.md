@@ -47,6 +47,10 @@ O executável sai em `build/SmallTV-Companheiro/SmallTV-Companheiro.exe`. Para c
 python -I miniapps/companheiro/conferir_exe.py build/SmallTV-Companheiro/SmallTV-Companheiro.exe
 ```
 
+## Claude Desktop sem número
+
+A aba Code do Claude Desktop não informa os limites. Marque **Estimar o Claude Desktop** para o Companheiro calcular a janela de 5 h pelas transcrições do Claude Code deste PC (ele aproveita só o horário, o modelo e a contagem de tokens). Vem desligado. A janela mostra **estimado**; o relógio mostra o número sem essa marca. O cálculo precisa de 3 leituras de 100 % do Claude Desktop nos últimos 14 dias; sem elas, fica sem número. Uso feito fora deste PC não entra, então o valor real pode ser maior.
+
 ## O relógio mudou de IP
 
 O roteador pode dar outro IP ao relógio depois de um tempo, e o endereço salvo para de responder. Em **Configurar**, digite `smalltv.local` no **Endereço** e clique em **Testar**: quando o teste dá certo, o endereço é salvo. Se o nome não funcionar na sua rede, use o IP novo, que aparece na lista de aparelhos do roteador.
@@ -58,7 +62,7 @@ O roteador pode dar outro IP ao relógio depois de um tempo, e o endereço salvo
 | Guarda apenas preferências não sensíveis em `%LOCALAPPDATA%\SmallTV-Companheiro\config.json` | Gravar a chave do relógio em arquivo de configuração, atalho ou log |
 | Salva a chave de escrita no cofre do sistema: **Gerenciador de Credenciais do Windows**, **Keychain** ou **Secret Service** (`SmallTV-Pomodoro/companheiro`, ou usa `SMALLTV_CHAVE` / credencial legada do `tokensmall`) | Guardar senha do painel ou pedir login/cookies do Spotify |
 | Conversa só com IP privado local (`192.168.x.x`) ou `*.local`, sem proxy e sem seguir redirecionamento `3xx` | Enviar dados para a internet |
-| Lê uso de IA só de arquivos locais e comandos oficiais (`codex app-server`, `agy -p /usage`) conforme `tokensmall.py` | Ler arquivos de credenciais, cookies ou keychain de IAs |
+| Lê uso de IA só de arquivos locais e comandos oficiais (`codex app-server`, `agy -p /usage`) conforme `tokensmall.py`; as transcrições do Claude Code, só com **Estimar o Claude Desktop** marcado | Ler arquivos de credenciais, cookies ou keychain de IAs |
 
 ## Testes
 

@@ -977,6 +977,22 @@ class TestBandejaUIEPrivacidade(unittest.TestCase):
             self.assertFalse(app.lbl_sem_resposta.winfo_manager(), "endereço trocado: o aviso some até o próximo envio")
             app.sair()
 
+    def test_estimativa_do_claude_so_quando_ligada(self):
+        with tempfile.TemporaryDirectory() as td, mock.patch.dict(os.environ, {"SMALLTV_COMPANHEIRO_DIR": td}):
+            os.environ.pop("TOKENSMALL_ESTIMAR", None)
+            eng = motor.MotorCompanheiro(cfg=dict(config_comp.CONFIG_PADRAO), chave_fn=lambda: (None, "ausente"))
+            ts, vistos = eng._tokensmall_mod, []
+            with mock.patch.object(ts, "coletar", side_effect=lambda *a: vistos.append(ts.ESTIMAR_CLAUDE) or {}), \
+                    mock.patch.object(ts, "valores", return_value={}), mock.patch.object(ts, "completar", return_value={}), \
+                    mock.patch.object(ts, "ESTIMAR_CLAUDE", False):
+                estado = {"ultimo": None, "ultimo_envio": 0, "proxima_tentativa": 0}
+                eng.executar_passo_ia(estado)
+                eng.atualizar_config(dict(config_comp.CONFIG_PADRAO, ia_estimar_claude=True))
+                eng.executar_passo_ia(estado)
+            self.assertEqual(vistos, [False, True])
+            self.assertTrue(config_comp.salvar_config(dict(ia_estimar_claude=True), td)["ia_estimar_claude"])
+            self.assertFalse(config_comp.CONFIG_PADRAO["ia_estimar_claude"])
+
     def test_capa_so_aparece_com_a_propria_faixa(self):
         """O envio falha logo depois de a capa nova ser lida: ela não pode ficar sob o título antigo, nem se perder."""
         outra = _png_minimo() + b"outra"

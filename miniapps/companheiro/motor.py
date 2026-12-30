@@ -466,6 +466,7 @@ class MotorCompanheiro:
                 "codex": "--",
                 "antigravity": "--",
                 "janelas": {},
+                "claude_estimado": False,
                 "erro": "",
                 "ultimo_envio": 0.0,
             },
@@ -779,12 +780,16 @@ class MotorCompanheiro:
             estado_ia["reduzido_ate"] = 0
 
         instante_atual = int(self._agora())
+        # só lê as transcrições do Claude Code se a pessoa ligar (na janela ou por TOKENSMALL_ESTIMAR=1)
+        self._tokensmall_mod.ESTIMAR_CLAUDE = bool(cfg.get("ia_estimar_claude")) or os.environ.get("TOKENSMALL_ESTIMAR") == "1"
         bruto = self._tokensmall_mod.valores(self._tokensmall_mod.coletar(instante_atual), instante_atual)
         if "tk_a5" in bruto or "tk_a5r" in bruto:
             estado_ia["enviou_antigravity"] = True
         v = self._tokensmall_mod.completar(bruto, incluir_antigravity=estado_ia.get("enviou_antigravity", False))
 
+        estimado = getattr(self._tokensmall_mod, "FONTE_CLAUDE", {}).get("5") == "estimado"
         with self._lock:
+            self._snap["ia"]["claude_estimado"] = estimado
             self._snap["ia"]["janelas"] = {n: _janelas_ia(v or {}, p) for n, p in (("claude", "c"), ("codex", "x"), ("antigravity", "a"))}
             self._snap["ia"]["claude"] = _resumo_ia(v, "c") if v else "--"
             self._snap["ia"]["codex"] = _resumo_ia(v, "x") if v else "--"

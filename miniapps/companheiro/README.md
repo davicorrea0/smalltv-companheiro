@@ -2,6 +2,10 @@
 
 Aplicativo leve para Windows (e, em beta, Mac e Linux) que junta o player de **Música (`musica`)** e o uso de **IAs (`tokensmall`)** numa janelinha simples, com ícone na bandeja no Windows, **sem precisar abrir terminal** nem configurar variáveis de ambiente na mão.
 
+![Janela do SmallTV Companheiro com a música tocando, a capa e as barras de uso do Claude, do Codex e do Antigravity](../../docs/img/janela.png)
+
+*A janela do programa, com dados de exemplo.*
+
 ## Antes: instale os miniapps no relógio
 
 No painel do relógio, entre em **Miniapps → Loja de miniapps** e instale **Música** e **Uso de IA**. Sem eles, o companheiro envia os dados, mas o relógio não tem tela para mostrar. A música precisa do firmware 1.27.0.

@@ -1,5 +1,7 @@
 # SmallTV Companheiro
 
+![The Companion window next to two clock screens: the song playing with its cover, and the usage of Claude, Codex and Antigravity](docs/img/companheiro.png)
+
 A small window that feeds your [SmallTV Pomodoro](https://github.com/davicorrea0/smalltv-pomodoro) clock (Pomo Desk firmware on the GeekMagic SmallTV Ultra) with two things from your PC:
 
 - **Music:** what is playing (Spotify and other players), with the album cover.
@@ -18,6 +20,18 @@ It runs on Windows, and in beta on Mac and Linux:
 Everything runs on your PC and talks only to the clock on your local network.
 
 [Versão em português](#português)
+
+## On the clock
+
+**Music**, in three styles (Glass, Bar and Mini):
+
+![Three clock screens with the same song: full screen cover, cover with a bottom bar and a small player card](docs/img/relogio-musica.png)
+
+**AI usage**, some of the screens in the store:
+
+![Three clock screens with AI usage: Claude, Codex and Antigravity in rows, Claude and Codex with weekly limits, and a mascot at a desk](docs/img/relogio-ia.png)
+
+The clock screens are drawn by the firmware simulator and the window is the real program (its interface is in Portuguese), all with sample data. Mascot art: Clawd Quest (MIT, © 2026 ImTBY) and TokenTV (MIT, © 2026 click6067-ship-it). Unofficial: Claude is a trademark of Anthropic, Codex of OpenAI and Antigravity of Google.
 
 ## Install
 
@@ -95,6 +109,18 @@ O SmallTV Companheiro é uma janela que leva ao relógio [SmallTV Pomodoro](http
 - **Uso de IA:** os limites de 5 h e da semana do Claude Code (terminal) e do Codex, e o de 5 h do Antigravity CLI. O Claude Desktop também funciona, mas atualiza só de vez em quando.
 
 Tudo roda no seu PC e só conversa com o relógio na rede local.
+
+![A janela do Companheiro ao lado de duas telas do relógio: a música tocando com a capa e o uso do Claude, do Codex e do Antigravity](docs/img/companheiro.png)
+
+A **música** tem três estilos (Vidro, Barra e Mini):
+
+![Três telas do relógio com a mesma música: capa em tela cheia, capa com barra embaixo e um cartão de miniplayer](docs/img/relogio-musica.png)
+
+O **uso de IA** tem várias telas na loja, por exemplo:
+
+![Três telas do relógio com o uso de IA: Claude, Codex e Antigravity em linhas, Claude e Codex com o limite da semana e um mascote numa mesa](docs/img/relogio-ia.png)
+
+As telas do relógio são desenhadas pelo simulador do firmware e a janela é a do programa, tudo com dados de exemplo. Arte dos mascotes: Clawd Quest (MIT, © 2026 ImTBY) e TokenTV (MIT, © 2026 click6067-ship-it). Não oficial: Claude é marca da Anthropic, Codex da OpenAI e Antigravity do Google.
 
 **Antes, no relógio:** abra o painel, entre na *Loja de miniapps* e instale **Música** e **Uso de IA**. Sem eles, o relógio não tem tela para mostrar os dados. A música precisa do firmware 1.27.0.
 

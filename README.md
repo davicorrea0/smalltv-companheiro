@@ -31,7 +31,7 @@ Everything runs on your PC and talks only to the clock on your local network.
 
 ![Three clock screens with AI usage: Claude, Codex and Antigravity in rows, Claude and Codex with weekly limits, and a mascot at a desk](docs/img/relogio-ia.png)
 
-The clock screens are drawn by the firmware simulator and the window is the real program (its interface is in Portuguese), all with sample data. Mascot art: Clawd Quest (MIT, © 2026 ImTBY) and TokenTV (MIT, © 2026 click6067-ship-it). Unofficial: Claude is a trademark of Anthropic, Codex of OpenAI and Antigravity of Google.
+The clock screens are drawn by the firmware simulator and the window is the real program (its interface is in Portuguese), all with sample data. Mascot art, adapted for the small screen: [Clawd Quest](https://github.com/ImTBY/clawd-quest) (MIT, © 2026 ImTBY) and [TokenTV](https://github.com/click6067-ship-it/token-tv) (MIT, © 2026 click6067-ship-it). Unofficial: Claude is a trademark of Anthropic, Codex of OpenAI and Antigravity of Google.
 
 ## Install
 
@@ -120,7 +120,7 @@ O **uso de IA** tem várias telas na loja, por exemplo:
 
 ![Três telas do relógio com o uso de IA: Claude, Codex e Antigravity em linhas, Claude e Codex com o limite da semana e um mascote numa mesa](docs/img/relogio-ia.png)
 
-As telas do relógio são desenhadas pelo simulador do firmware e a janela é a do programa, tudo com dados de exemplo. Arte dos mascotes: Clawd Quest (MIT, © 2026 ImTBY) e TokenTV (MIT, © 2026 click6067-ship-it). Não oficial: Claude é marca da Anthropic, Codex da OpenAI e Antigravity do Google.
+As telas do relógio são desenhadas pelo simulador do firmware e a janela é a do programa, tudo com dados de exemplo. Arte dos mascotes, adaptada para a tela pequena: [Clawd Quest](https://github.com/ImTBY/clawd-quest) (MIT, © 2026 ImTBY) e [TokenTV](https://github.com/click6067-ship-it/token-tv) (MIT, © 2026 click6067-ship-it). Não oficial: Claude é marca da Anthropic, Codex da OpenAI e Antigravity do Google.
 
 **Antes, no relógio:** abra o painel, entre na *Loja de miniapps* e instale **Música** e **Uso de IA**. Sem eles, o relógio não tem tela para mostrar os dados. A música precisa do firmware 1.27.0.
 
